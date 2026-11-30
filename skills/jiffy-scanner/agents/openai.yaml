@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jiffy Scanner"
+  short_description: "Check skills and MCP servers with Jiffy before installing, and audit what is installed"
+  default_prompt: "Use $jiffy-scanner to check this skill or MCP server before I install it, or to audit what is already installed."
