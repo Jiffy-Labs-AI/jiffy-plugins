@@ -1,0 +1,15 @@
+{
+  "name": "jiffy-labs",
+  "owner": {
+    "name": "Jiffy Labs"
+  },
+  "description": "Check Agent Skills, plugins and MCP servers with Jiffy before you install them, and audit what is already installed.",
+  "plugins": [
+    {
+      "name": "jiffy",
+      "source": "./",
+      "description": "Check Agent Skills, plugins and MCP servers with Jiffy before you install them, and audit what is already installed.",
+      "version": "1.2.1"
+    }
+  ]
+}
