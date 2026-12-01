@@ -58,9 +58,17 @@ Then it asks you to sign in with `jiffy setup` or `jiffy login`. Both open a sig
 
 ## What is sent to Jiffy
 
+The skill sends nothing by itself. Everything below is sent by the `jiffy` CLI to Jiffy at https://app.jiffylabs.ai, together with your sign-in token.
+
+- **Sign-in.** `jiffy setup` and `jiffy login` send your computer's name, which Jiffy uses as the label of your sign-in token. `jiffy status` sends only the token.
+- **Lookup.** `jiffy scanner lookup`, and the first step of every scan unless you pass `--no-lookup`, send the artifact's public name: the GitHub owner and repository, or the npm package name.
+- **Fetching the source.** To scan a remote source, the CLI first downloads it to a temporary folder on your computer and deletes the folder afterwards. It clones git sources with your own git setup and downloads npm packages from your configured registry. Your login details for those sites are never sent to Jiffy.
 - **Hash first.** Before a scan uploads anything, the CLI hashes the files on your computer and asks Jiffy whether your organization has already scanned those exact bytes. If it has, nothing is uploaded.
+- **Scan uploads.** Otherwise, `jiffy scanner scan` uploads the artifact's text files with their paths inside the artifact: up to 200 files, 5 MB per file and 20 MB in total. An MCP server that runs on a remote URL has no files to upload.
 - **Never uploaded.** Binary files and files that may hold secrets, such as `.env` files, private keys, `.npmrc` and credential stores, are never uploaded. Symlinks are never followed, so nothing outside the scanned files is read.
-- **Audit reports.** `jiffy audit --report` sends each installed skill's `SKILL.md`, and each MCP server's launch command and arguments, to your organization's Jiffy Inventory. It leaves out environment values and headers, cuts every URL down to its scheme, host and port, and drops the values of flags that look like keys, tokens, secrets or passwords. Config files such as `~/.claude.json` are never uploaded.
+- **Audit reports.** `jiffy audit --report` sends each installed skill's `SKILL.md`, and each MCP server's launch command and arguments, to your organization's Jiffy Inventory. It leaves out environment values and headers, cuts every URL down to its scheme, host and port, and drops the values of flags that look like keys, tokens, secrets or passwords. Config files such as `~/.claude.json` are never uploaded. The report also includes each file's path relative to your home folder, and your computer's hostname and operating system.
+- **Install hooks.** `jiffy setup` adds Jiffy's hooks to your AI tools and runs a first `jiffy audit --report` (`--no-audit` skips it). After that, the hook checks the skill and MCP server install commands it recognizes, in the same way as a scan. When an agent session starts and you are signed in, the hook also runs `jiffy audit --report` in the background if the last audit was more than a day ago.
+- **Local AI.** With `--local-ai apple`, Apple's on-device model reviews the files on your computer. With `--local-ai claude`, the CLI runs your own Claude Code, which sends up to 120,000 characters of the artifact to Anthropic under your own Claude account, not through Jiffy. Both are off unless you choose them.
 - **Offline mode.** With `--offline`, nothing is sent to Jiffy. Only the checks on your computer run, so the best possible result is unverified.
 
 Read the [Jiffy privacy policy](https://jiffylabs.ai/privacy-policy) for how Jiffy handles your data.
