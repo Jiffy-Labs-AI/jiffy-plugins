@@ -47,11 +47,11 @@ The `skills` CLI itself needs Node.js 22.20 or newer.
 
 ## First run
 
-When the skill needs Jiffy and the `jiffy` CLI is missing, the skill asks you before it installs the CLI. It uses one of these commands, with the exact CLI version it was built for:
+When the skill needs Jiffy and the `jiffy` CLI is missing, the skill asks you before it installs the CLI. It runs the npm command below, or the pnpm command if pnpm is installed. Both pin the exact CLI version the skill was built for:
 
 ```sh
-pnpm add -g @jiffylabs/jiffy-cli
-npm install -g --ignore-scripts @jiffylabs/jiffy-cli
+npm install -g --ignore-scripts @jiffylabs/jiffy-cli@1.2.1
+pnpm add -g @jiffylabs/jiffy-cli@1.2.1
 ```
 
 Then it asks you to sign in with `jiffy setup` or `jiffy login`. Both open a sign-in page in your browser. `jiffy setup` also adds Jiffy's install hooks to your AI tools.

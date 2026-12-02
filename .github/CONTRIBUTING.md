@@ -16,6 +16,7 @@ Every manifest and the skill use the same version. It is the version of the `jif
 - `.antigravity-plugin/plugin.json`: `version`
 - `gemini-extension.json`: `version`
 - `skills/jiffy-scanner/SKILL.md`: `metadata.version`, and the two `@jiffylabs/jiffy-cli@<version>` install pins
+- `README.md`: the two `@jiffylabs/jiffy-cli@<version>` install commands under "First run"
 
 ## Pull requests
 
