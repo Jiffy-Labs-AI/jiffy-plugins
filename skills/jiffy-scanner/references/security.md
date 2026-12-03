@@ -10,7 +10,7 @@ Lookups, scans, audits and the install hook use `@jiffylabs/jiffy-cli`, installe
 - npm packages are fetched straight from the registry, checked against npm's integrity hash, and unpacked in-process without running npm or any install script;
 - symlinks are never followed, so nothing outside the artifact is read or uploaded.
 
-The install hook never answers "allow", so it can't switch off an agent's own permission prompts. `jiffy audit` reports when this skill's files differ from the copy in the installed CLI, which catches a modified or replaced skill.
+The install hook never answers "allow", so it can't switch off an agent's own permission prompts. `jiffy audit` reports when this skill's files differ from the copy in the installed CLI, which catches a modified or replaced skill. It checks the copy that `jiffy setup` installs and, in Claude Code, the copy inside the Jiffy plugin. It does not check the plugin's copy in other tools yet.
 
 ## The Jiffy MCP server
 

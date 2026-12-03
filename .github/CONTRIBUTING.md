@@ -6,7 +6,7 @@ These notes are for the maintainers of this repository.
 
 This repository is the skill's source of truth. Edit `skills/jiffy-scanner/` here, not in jiffy-cli.
 
-jiffy-cli bundles a copy of this folder, pinned to a commit in this repository (JIF-1562). `jiffy setup` and `jiffy audit` treat any difference between the plugin's skill and the CLI's copy at the same version as a modified skill, and turn the plugin off. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The merge gate (JIF-1561) will check this before a skill change merges.
+jiffy-cli bundles a copy of this folder, pinned to a commit in this repository (JIF-1562). From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The merge gate (JIF-1561) will check this before a skill change merges.
 
 The skill was last synced from jiffy-cli `main` at commit 6c5bc1d. Until JIF-1562 lands, jiffy-cli still has its own copy. If someone changes the skill there, bring the change here too, so it is not lost when jiffy-cli starts building from this repository.
 
