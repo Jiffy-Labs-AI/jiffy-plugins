@@ -6,7 +6,7 @@ These notes are for the maintainers of this repository.
 
 jiffy-cli is the skill's source of truth. Edit the skill there, and never edit `skills/jiffy-scanner/` here. This repository copies that folder from a published CLI release on npm (JIF-1562). See "Syncing the skill from a CLI release" below.
 
-Every CLI release bundles the skill. From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
+Every CLI release from 1.2.1 on bundles the skill. From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
 
 ## One version everywhere
 
@@ -28,15 +28,15 @@ After a CLI release is published to npm, copy its skill here from the repository
 node .github/scripts/sync-skill.mjs <version>
 ```
 
-`<version>` must be an exact CLI version that is on npm. The script refuses a tag such as `latest` or a range before it downloads anything. It downloads the package from the public npm registry with `npm pack`, which never runs install scripts, and checks the package's `skills/jiffy-scanner/` folder:
+`<version>` must be an exact CLI version that is on npm. The script refuses a tag such as `latest` or a range before it downloads anything. It also refuses to run when a path it writes, or a folder above one, is a symlink. It downloads the package from the public npm registry with `npm pack`, which never runs install scripts. It never runs anything from the package and never runs git inside it. It checks the package's `skills/jiffy-scanner/` folder:
 
-- `SKILL.md` exists, and no file is a symlink or has a CR byte.
+- `SKILL.md` exists, and no file is a symlink, has a CR byte or is part of a `.git` folder.
 - `metadata.version` is an exact version.
 - `SKILL.md` has exactly two install pins, and every pin in the skill is at that version. No pin is a tag or a range.
 
 It also works out the new manifests and README before it writes anything. If any check fails, it changes nothing.
 
-Otherwise it replaces `skills/jiffy-scanner/` with the package's folder, so a file that the release no longer has is removed. It sets the skill's `metadata.version` in every manifest and in the README's install commands, and changes nothing else in those files. If everything already matches, it says so and writes nothing. If a write fails halfway, it prints the command that restores the repository.
+It compares the skill folder the way the merge gate does, from the files that git tracks, so a file that git ignores, such as `.DS_Store`, is not a change. If the folders differ, it replaces `skills/jiffy-scanner/` with the package's folder, so a file that the release no longer has is removed, and it lists every file it removes. It sets the skill's `metadata.version` in every manifest and in every install pin in the README, and changes nothing else in those files. If everything already matches, it says so and writes nothing. If a write fails halfway, it prints a command that restores only the files it writes.
 
 The script runs on macOS and Linux only, like `merge-gate.mjs`. Both run `npm` with Node's `execFile`, which cannot start `npm.cmd` on Windows.
 

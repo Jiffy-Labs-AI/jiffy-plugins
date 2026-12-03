@@ -7,11 +7,26 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { MANIFESTS, MARKETPLACE, runChecks } from "./check-repo.mjs";
-import { fakeNpm, makeFixture, REPO_ROOT } from "./fixture.mjs";
+import { fakeNpm, makeFixture, plantGitCommand, REPO_ROOT } from "./fixture.mjs";
 import { NotOnNpmError, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
 import { RESTORE, syncSkill } from "./sync-skill.mjs";
 
@@ -54,6 +69,17 @@ function snapshot(root, { exact = true } = {}) {
   return out;
 }
 
+// Turns root into a git repository and commits every file in it.
+function commitAll(root) {
+  const git = (...args) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+      stdio: "ignore",
+    });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "before the sync");
+}
+
 describe("the sync script", () => {
   let fx;
   beforeEach(() => {
@@ -73,13 +99,16 @@ describe("the sync script", () => {
 
   // A fake release at NEXT that changes SKILL.md, drops one file and adds
   // another. It writes the same result every time, so the merge gate can use
-  // the same fake after the sync.
-  function nextRelease() {
+  // the same fake after the sync. It is built from the skill in `from`, which
+  // is the fixture unless a test says otherwise. Like npm pack, it leaves out
+  // a .DS_Store.
+  function nextRelease(from = fx.root) {
     const skillMd = `${bump(fx.read(SKILL_MD), OLD, NEXT)}\nA line that the new release added.\n`;
-    return fakeNpm(fx.root, (skill) => {
+    return fakeNpm(from, (skill) => {
       writeFileSync(join(skill, "SKILL.md"), skillMd);
       rmSync(join(skill, "references", "sources.md"), { force: true });
       writeFileSync(join(skill, "references", "new.md"), "A file that the new release added.\n");
+      rmSync(join(skill, ".DS_Store"), { force: true });
     });
   }
 
@@ -138,6 +167,67 @@ describe("the sync script", () => {
     assert.deepEqual(snapshot(fx.root), before);
   });
 
+  test("sets README pins that are not at the skill's version", async () => {
+    // This happens after a sync that stopped halfway: the new SKILL.md is in
+    // place, but README.md still pins an older version.
+    const expected = fx.read("README.md");
+    fx.edit("README.md", (s) => s.replaceAll(`@jiffylabs/jiffy-cli@${OLD}`, "@jiffylabs/jiffy-cli@0.9.0"));
+    const result = await syncSkill({ repoDir: fx.root, version: OLD, fetch: fakeNpm(fx.root) });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.changed, true, result.message);
+    assert.equal(fx.read("README.md"), expected);
+    for (const [check, errors] of Object.entries(runChecks(fx.root))) assert.deepEqual(errors, [], `the "${check}" check failed`);
+  });
+
+  test("sets each README pin as a whole, so a pin of x.y.1 never changes the start of x.y.10", async () => {
+    const line = (a, b, c) => `\nOlder notes: @jiffylabs/jiffy-cli@${a}, @jiffylabs/jiffy-cli@${b} and @jiffylabs/jiffy-cli@"${c}".\n`;
+    const readme = fx.read("README.md");
+    fx.write("README.md", `${readme}${line(`${OLD}0`, `${OLD}-rc.1`, OLD)}`);
+    const result = await syncSkill({ repoDir: fx.root, version: NEXT, fetch: nextRelease() });
+    assert.equal(result.ok, true, result.message);
+    const synced = readme.replaceAll(`@jiffylabs/jiffy-cli@${OLD}`, `@jiffylabs/jiffy-cli@${NEXT}`);
+    assert.equal(fx.read("README.md"), `${synced}${line(NEXT, NEXT, NEXT)}`);
+  });
+
+  test("a file that git ignores in the skill folder is not a change, as in the merge gate", async () => {
+    commitAll(fx.root);
+    fx.write(`${SKILL_DIR}/.DS_Store`, "Finder data\n");
+    // npm pack always leaves out .DS_Store, so a release never has one.
+    const release = () => fakeNpm(fx.root, (skill) => rmSync(join(skill, ".DS_Store")));
+    const before = snapshot(fx.root);
+    const result = await syncSkill({ repoDir: fx.root, version: OLD, fetch: release() });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.changed, false, result.message);
+    assert.deepEqual(snapshot(fx.root), before);
+    const gate = await runGate({ repoDir: fx.root, fetch: release() });
+    assert.equal(gate.ok, true, gate.message);
+  });
+
+  test("says so when replacing the skill folder removes a file that git does not track", async () => {
+    commitAll(fx.root);
+    fx.write(`${SKILL_DIR}/.DS_Store`, "Finder data\n");
+    const result = await syncSkill({ repoDir: fx.root, version: NEXT, fetch: nextRelease() });
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(result.diff, { missing: ["references/sources.md"], extra: ["references/new.md"], different: ["SKILL.md"] });
+    assert.ok(result.message.includes(`removed: ${SKILL_DIR}/.DS_Store (git did not track it)`), result.message);
+    assert.equal(existsSync(join(fx.root, SKILL_DIR, ".DS_Store")), false);
+  });
+
+  test("removes the download folder after a failure and after a sync", async () => {
+    const workDirs = [];
+    const recording = (fetch) => async (version, workDir) => {
+      workDirs.push(workDir);
+      return fetch(version, workDir);
+    };
+    const noSkillMd = fakeNpm(fx.root, (skill) => rmSync(join(skill, "SKILL.md")));
+    const failed = await syncSkill({ repoDir: fx.root, version: OLD, fetch: recording(noSkillMd) });
+    assert.equal(failed.ok, false, failed.message);
+    const synced = await syncSkill({ repoDir: fx.root, version: NEXT, fetch: recording(nextRelease()) });
+    assert.equal(synced.ok, true, synced.message);
+    assert.equal(workDirs.length, 2);
+    for (const dir of workDirs) assert.equal(existsSync(dir), false, `${dir} was not removed`);
+  });
+
   for (const spec of ["latest", "next", "^1.2.0", "~1.2.1", ">=1.2.0", "1.2", "1", "v1.2.1", "1.2.1 || 2.0.0", "", undefined]) {
     test(`refuses ${JSON.stringify(spec) ?? "no version"} before any download`, async () => {
       const fetch = fakeNpm(fx.root);
@@ -172,6 +262,42 @@ describe("the sync script", () => {
     });
     await expectFailure({ version: OLD, fetch }, /is a symlink or not a folder/);
   });
+
+  test("never runs git inside the package, and refuses a .git folder in it", async () => {
+    const marker = `${fx.root}-git-ran`; // outside the fixture
+    try {
+      const fetch = fakeNpm(fx.root, (skill) => plantGitCommand(skill, marker));
+      await expectFailure({ version: OLD, fetch }, /\.git is a git folder or file, which npm pack never includes/);
+      assert.equal(existsSync(marker), false, "git ran a command from the package's .git/config");
+    } finally {
+      rmSync(marker, { force: true });
+    }
+  });
+
+  for (const path of ["skills", SKILL_DIR, ".claude-plugin", "README.md"]) {
+    test(`refuses to write through a symlink at ${path}`, async () => {
+      const outside = mkdtempSync(join(tmpdir(), "jiffy-sync-skill-outside-"));
+      try {
+        // The release is built from a copy of the skill, made before the swap.
+        const pristine = join(outside, "pristine");
+        cpSync(join(fx.root, SKILL_DIR), join(pristine, SKILL_DIR), { recursive: true });
+        const fetch = nextRelease(pristine);
+
+        // Move the real path out of the fixture and leave a symlink to it.
+        const target = join(outside, "target", path);
+        mkdirSync(dirname(target), { recursive: true });
+        renameSync(join(fx.root, path), target);
+        symlinkSync(target, join(fx.root, path));
+
+        const before = snapshot(join(outside, "target"));
+        await expectFailure({ version: NEXT, fetch }, new RegExp(`symlinks, so the sync would write outside the repository: ${path.replaceAll(".", "\\.")}\\. Nothing was changed`));
+        assert.deepEqual(snapshot(join(outside, "target")), before, "the sync changed files outside the repository");
+        assert.deepEqual(fetch.calls, [], "the sync downloaded the release before it refused");
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+  }
 
   test("fails when the package's skill has no SKILL.md", async () => {
     const fetch = fakeNpm(fx.root, (skill) => rmSync(join(skill, "SKILL.md")));
@@ -238,13 +364,10 @@ describe("the sync script", () => {
     "a write that fails halfway prints a command that restores the repository",
     { skip: process.getuid?.() === 0 ? "root can write to a read-only file" : false },
     async () => {
-      const git = (...args) =>
-        execFileSync("git", ["-C", fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
-          stdio: "ignore",
-        });
-      git("init", "-q");
-      git("add", "-A");
-      git("commit", "-q", "-m", "before the sync");
+      commitAll(fx.root);
+      // A change that has nothing to do with the sync and is not committed
+      // yet. The restore command must keep it.
+      fx.edit(".github/CONTRIBUTING.md", (s) => `${s}\nA change that is not committed yet.\n`);
       const before = snapshot(fx.root, { exact: false });
 
       // README.md is written last, after the skill folder and the manifests.

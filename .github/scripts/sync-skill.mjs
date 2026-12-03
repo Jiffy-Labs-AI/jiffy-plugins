@@ -11,9 +11,10 @@
 // The version must be exact, such as 1.2.1: a tag such as `latest` or a
 // range is refused before anything is downloaded. It downloads the package
 // with `npm pack` (install scripts are never run) into a temporary folder
-// that is deleted afterwards. It checks everything and works out every
-// change before it writes anything, so a failure leaves the repository as it
-// was. Like the merge gate, it runs on macOS and Linux only, because
+// that is deleted afterwards. Nothing from the package is run, and git is
+// never run inside it. It checks everything and works out every change
+// before it writes anything, so a failure leaves the repository as it was.
+// Like the merge gate, it runs on macOS and Linux only, because
 // execFile("npm") cannot start npm.cmd on Windows.
 
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,8 +25,12 @@ import { MANIFESTS, MARKETPLACE } from "./check-repo.mjs";
 import { badPinsIn, EXACT_VERSION_RE, frontmatter, listFiles, pinsIn } from "./lib.mjs";
 import { compareDirs, fetchPackage, NotOnNpmError, PACKAGE, SKILL_DIR } from "./merge-gate.mjs";
 
-// The command that undoes a sync that stopped halfway.
-export const RESTORE = `git checkout -- . && git clean -fd ${SKILL_DIR}`;
+// The paths this script writes, relative to the repository root.
+const WRITTEN = [SKILL_DIR, ...MANIFESTS, MARKETPLACE, "README.md"];
+
+// The command that undoes a sync that stopped halfway. It touches only the
+// paths this script writes, so other uncommitted work is kept.
+export const RESTORE = `git checkout -- ${WRITTEN.join(" ")} && git clean -fd ${SKILL_DIR}`;
 
 const VERSION_FIELD_RE = /("version"\s*:\s*")[^"\\]*(")/g;
 
@@ -33,11 +38,11 @@ function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// A pin of exactly this version. The lookahead stops 1.2.1 from matching the
-// start of 1.2.10 or 1.2.1-rc.1, but still matches "1.2.1." at the end of a
-// sentence.
+// A pin of exactly this version, quoted or not, as pinsIn reads it. The
+// lookahead stops 1.2.1 from matching the start of 1.2.10 or 1.2.1-rc.1, but
+// still matches "1.2.1." at the end of a sentence. Group 1 is the quote.
 function pinRe(version) {
-  return new RegExp(`${escapeRegExp(`${PACKAGE}@${version}`)}(?![0-9A-Za-z-]|\\.[0-9A-Za-z])`, "g");
+  return new RegExp(`${escapeRegExp(`${PACKAGE}@`)}(["']?)${escapeRegExp(version)}\\1(?![0-9A-Za-z-]|\\.[0-9A-Za-z])`, "g");
 }
 
 // True when path is a real folder. lstat does not follow a symlink, so a
@@ -50,6 +55,29 @@ function isRealDir(path) {
   }
 }
 
+// The paths in WRITTEN, and the folders above them, that are symlinks in
+// repoDir. A write through one of them would land outside the repository.
+function symlinksOnWritePaths(repoDir) {
+  const found = [];
+  for (const path of WRITTEN) {
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const rel = parts.slice(0, i).join("/");
+      let stat;
+      try {
+        stat = lstatSync(join(repoDir, ...parts.slice(0, i)));
+      } catch {
+        break; // It does not exist, so nothing below it does either.
+      }
+      if (stat.isSymbolicLink()) {
+        if (!found.includes(rel)) found.push(rel);
+        break;
+      }
+    }
+  }
+  return found;
+}
+
 // The skill's metadata.version. It throws when the frontmatter cannot be read.
 function skillVersion(text) {
   const fm = frontmatter(text);
@@ -60,11 +88,17 @@ function skillVersion(text) {
 // Checks the package's skill folder. Returns { files, version, problems }.
 function checkPackageSkill(pkgSkill) {
   const problems = [];
-  const files = listFiles(pkgSkill);
+  // The package came from outside, so git is never run in it.
+  const files = listFiles(pkgSkill, "", { git: false });
   const texts = new Map(); // path -> text, for the regular files only
+  const gitEntries = new Set();
 
   for (const file of files) {
-    if (file.symlink) {
+    const parts = file.path.split("/");
+    const git = parts.indexOf(".git");
+    if (git !== -1) {
+      gitEntries.add(parts.slice(0, git + 1).join("/"));
+    } else if (file.symlink) {
       problems.push(`${file.path} is a symlink`);
     } else if (!lstatSync(file.abs).isFile()) {
       problems.push(`${file.path} is not a regular file`);
@@ -74,6 +108,7 @@ function checkPackageSkill(pkgSkill) {
       texts.set(file.path, buf.toString("utf8"));
     }
   }
+  for (const entry of gitEntries) problems.push(`${entry} is a git folder or file, which npm pack never includes`);
   for (const [path, text] of texts) {
     for (const bad of badPinsIn(text)) problems.push(`${path}: "${bad}" is not an exact version pin`);
   }
@@ -108,7 +143,7 @@ function checkPackageSkill(pkgSkill) {
 
 // Works out the new text of each manifest and the README. Returns
 // { writes, problems }, where writes lists only the files that change.
-function planVersionChanges(repoDir, oldVersion, newVersion) {
+function planVersionChanges(repoDir, newVersion) {
   const writes = [];
   const problems = [];
   for (const path of [...MANIFESTS, MARKETPLACE]) {
@@ -137,7 +172,14 @@ function planVersionChanges(repoDir, oldVersion, newVersion) {
     problems.push(`README.md: cannot read the file (${err.code ?? err.message})`);
   }
   if (readme !== undefined) {
-    const next = readme.replaceAll(pinRe(oldVersion), `${PACKAGE}@${newVersion}`);
+    // check-repo.mjs wants every exact pin in the README at the skill's
+    // version. So each pin that is at another version is set, whatever that
+    // version is: it may not be the skill's old version, for example after a
+    // sync that stopped halfway.
+    let next = readme;
+    for (const pin of new Set(pinsIn(readme))) {
+      if (pin !== newVersion) next = next.replaceAll(pinRe(pin), (_, quote) => `${PACKAGE}@${quote}${newVersion}${quote}`);
+    }
     if (next !== readme) writes.push({ path: "README.md", text: next });
   }
   return { writes, problems };
@@ -156,17 +198,18 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
     };
   }
 
-  const repoSkill = join(repoDir, SKILL_DIR);
-  let oldVersion;
-  try {
-    oldVersion = skillVersion(readFileSync(join(repoSkill, "SKILL.md"), "utf8"));
-  } catch (err) {
-    return { ok: false, version, message: `cannot read metadata.version from ${SKILL_DIR}/SKILL.md in ${repoDir}: ${err.code ?? err.message}` };
-  }
-  if (typeof oldVersion !== "string" || !oldVersion) {
-    return { ok: false, version, message: `${SKILL_DIR}/SKILL.md in ${repoDir} has no metadata.version` };
+  // Refuse a symlink where this script writes. Otherwise a write or the
+  // removal of the skill folder could change files outside the repository.
+  const links = symlinksOnWritePaths(repoDir);
+  if (links.length) {
+    return {
+      ok: false,
+      version,
+      message: `cannot sync into ${repoDir}, because these paths are symlinks, so the sync would write outside the repository: ${links.join(", ")}. Nothing was changed.`,
+    };
   }
 
+  const repoSkill = join(repoDir, SKILL_DIR);
   const workDir = mkdtempSync(join(tmpdir(), "jiffy-sync-skill-"));
   try {
     // b. Download the release.
@@ -197,11 +240,20 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       };
     }
 
-    // d. Work out every change before writing anything. The skill folder is
-    // not a git root, so compareDirs walks the disk on both sides.
-    const diff = compareDirs({ root: repoSkill }, { root: pkgSkill });
+    // d. Work out every change before writing anything. The repository's
+    // skill is listed the way the merge gate lists it: from the git index in
+    // a git checkout, so a file that git ignores, such as .DS_Store, is not a
+    // change.
+    const repoFiles = listFiles(repoDir, SKILL_DIR);
+    const diff = compareDirs({ files: repoFiles }, { files: pkg.files });
     const skillChanged = diff.missing.length + diff.extra.length + diff.different.length > 0;
-    const plan = planVersionChanges(repoDir, oldVersion, pkg.version);
+    // Replacing the skill folder also removes the files on disk that the list
+    // above leaves out, so they are reported too.
+    const listed = new Set(repoFiles.map((f) => f.path));
+    const untracked = listFiles(repoSkill, "", { git: false })
+      .map((f) => f.path)
+      .filter((p) => !listed.has(p));
+    const plan = planVersionChanges(repoDir, pkg.version);
     if (plan.problems.length) {
       return {
         ok: false,
@@ -238,7 +290,11 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       return {
         ok: false,
         version,
-        message: `writing the sync failed halfway: ${err.message}\n    To restore this repository, run from its root: ${RESTORE}`,
+        message: [
+          `writing the sync failed halfway: ${err.message}`,
+          `    To restore the files this script writes, run from the repository root: ${RESTORE}`,
+          "    That command also discards any unstaged change you had made to those files.",
+        ].join("\n"),
       };
     }
 
@@ -247,6 +303,7 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       ...diff.different.map((p) => `    updated: ${SKILL_DIR}/${p}`),
       ...diff.extra.map((p) => `    added:   ${SKILL_DIR}/${p}`),
       ...diff.missing.map((p) => `    removed: ${SKILL_DIR}/${p}`),
+      ...(skillChanged ? untracked.map((p) => `    removed: ${SKILL_DIR}/${p} (git did not track it)`) : []),
       ...plan.writes.map((w) => `    version: ${w.path} now says ${pkg.version}`),
     ];
     const next = [
