@@ -84,11 +84,13 @@ export async function fetchPackage(version, workDir, exec = run) {
 
   // Refuse an archive with any entry outside package/ before unpacking it.
   // Also refuse a .git entry anywhere: npm pack never includes one, and git
-  // would run commands that its config names.
+  // would run commands that its config names. The names are compared in
+  // lower case, because macOS and Windows disks ignore letter case, so a
+  // .GIT folder there works as .git.
   const { stdout: listing } = await exec("tar", ["-tzf", tarball], { maxBuffer: 16 * 1024 * 1024 });
   for (const entry of listing.split("\n").filter(Boolean)) {
     const parts = entry.split("/");
-    if (parts[0] !== "package" || entry.startsWith("/") || parts.includes("..") || parts.includes(".git")) {
+    if (parts[0] !== "package" || entry.startsWith("/") || parts.includes("..") || parts.some((p) => p.toLowerCase() === ".git")) {
       throw new Error(`the ${spec} archive has an unexpected entry: ${entry}`);
     }
   }

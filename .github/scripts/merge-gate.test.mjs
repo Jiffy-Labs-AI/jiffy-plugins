@@ -241,6 +241,12 @@ describe("fetchPackage with npm's real output", () => {
     assert.equal(result.ok, false);
     assert.match(result.message, /unexpected entry: package\/skills\/jiffy-scanner\/\.git/);
   });
+
+  test("refuses a tarball with a .GIT folder, which works as .git on macOS and Windows", async () => {
+    const result = await gate(fakeNpmExec({ repoDir: fx.root, extra: [`package/${SKILL_DIR}/.GIT`] }));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /unexpected entry: package\/skills\/jiffy-scanner\/\.GIT/);
+  });
 });
 
 test("compareDirs treats a symlink as a difference", () => {
