@@ -198,6 +198,18 @@ describe("fetchPackage with npm's real output", () => {
     assert.match(result.message, /could not download .*ECONNRESET/);
   });
 
+  test("asks npm for the public registry, also for the @jiffylabs scope", async () => {
+    let npmArgs;
+    const exec = fakeNpmExec({ repoDir: fx.root });
+    const result = await gate(async (cmd, args, opts) => {
+      if (cmd === "npm") npmArgs = args;
+      return exec(cmd, args, opts);
+    });
+    assert.equal(result.ok, true, result.message);
+    assert.ok(npmArgs.includes("--registry=https://registry.npmjs.org/"));
+    assert.ok(npmArgs.includes("--@jiffylabs:registry=https://registry.npmjs.org/"));
+  });
+
   for (const form of ["npm10", "npm11"]) {
     test(`passes with a real tarball and ${form}'s --json output`, async () => {
       const result = await gate(fakeNpmExec({ repoDir: fx.root, form }));

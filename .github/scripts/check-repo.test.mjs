@@ -100,6 +100,10 @@ describe("with a copy of the repository", () => {
     fx.edit("README.md", (s) => s.replace(/@jiffylabs\/jiffy-cli@[\d.]+/, "@jiffylabs/jiffy-cli@9.9.9"));
     expectOnly(fx.root, "versions", /README\.md "First run" pin 1: "9\.9\.9"/);
   });
+  test("a missing README.md fails", () => {
+    fx.remove("README.md");
+    expectOnly(fx.root, "versions", /README\.md: missing/);
+  });
   test("a pin in any other file that differs fails", () => {
     fx.edit("skills/jiffy-scanner/references/security.md", (s) => `${s}\nnpm i @jiffylabs/jiffy-cli@9.9.9\n`);
     expectOnly(fx.root, "versions", /references\/security\.md pin: "9\.9\.9"/);
@@ -107,6 +111,10 @@ describe("with a copy of the repository", () => {
   test("an install command with no version fails", () => {
     fx.edit("GEMINI.md", (s) => `${s}\nRun \`npm install -g @jiffylabs/jiffy-cli\`.\n`);
     expectOnly(fx.root, "versions", /"npm install -g @jiffylabs\/jiffy-cli" is not an exact version pin/);
+  });
+  test("an empty metadata block fails with a clear message", () => {
+    fx.edit(SKILL_MD, (s) => s.replace(/^metadata:\n.*\n/m, "metadata: ~\n"));
+    expectOnly(fx.root, "versions", /metadata\.version: missing/);
   });
   test("a comment after metadata.version passes", () => {
     fx.edit(SKILL_MD, (s) => s.replace(/(version: "[^"]+")/, "$1 # keep in sync"));

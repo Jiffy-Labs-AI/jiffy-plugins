@@ -1,0 +1,7 @@
+# Check out every text file with LF line endings, on every system.
+#
+# jiffy-cli compares an installed copy of the skill with the copy it bundles
+# byte for byte. Without this, git on Windows can write CRLF line endings, so
+# an unchanged skill would look modified. The merge gate compares the same
+# way, so it would report every file as different.
+* text=auto eol=lf

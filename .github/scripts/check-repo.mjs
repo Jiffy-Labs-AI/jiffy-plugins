@@ -129,7 +129,7 @@ export function checkVersions(repo) {
     const text = repo.text(SKILL_MD);
     try {
       const fm = frontmatter(text);
-      const metaVersion = typeof fm.metadata === "object" ? fm.metadata.version : undefined;
+      const metaVersion = fm.metadata !== null && typeof fm.metadata === "object" ? fm.metadata.version : undefined;
       places.push([`${SKILL_MD} metadata.version`, metaVersion]);
     } catch (err) {
       errors.push(err.message);
@@ -150,6 +150,8 @@ export function checkVersions(repo) {
       if (pins.length !== 2) errors.push(`README.md: expected exactly 2 @jiffylabs/jiffy-cli@<version> pins under "First run", found ${pins.length}`);
       pins.forEach((v, i) => places.push([`README.md "First run" pin ${i + 1}`, v]));
     }
+  } else {
+    errors.push("README.md: missing");
   }
 
   // Every other pin in any tracked text file must agree too, and no pin may

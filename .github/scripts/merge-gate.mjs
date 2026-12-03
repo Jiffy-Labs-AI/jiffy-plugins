@@ -51,11 +51,15 @@ export async function fetchPackage(version, workDir, exec = run) {
   const spec = `${PACKAGE}@${version}`;
   let stdout;
   try {
-    // --registry ignores any mirror set in a local .npmrc. `npm view` is not
-    // used, because it exits 0 with no output for a version that does not exist.
+    // Both registry flags are needed to ignore a mirror set in a local
+    // .npmrc: for @jiffylabs packages, npm uses a scoped
+    // "@jiffylabs:registry" setting ahead of --registry.
+    //
+    // `npm view` is not used, because it exits 0 with no output for a
+    // version that does not exist.
     ({ stdout } = await exec(
       "npm",
-      ["pack", spec, `--registry=${REGISTRY}`, "--pack-destination", workDir, "--json", "--ignore-scripts"],
+      ["pack", spec, `--registry=${REGISTRY}`, `--@jiffylabs:registry=${REGISTRY}`, "--pack-destination", workDir, "--json", "--ignore-scripts"],
       { cwd: workDir, maxBuffer: 16 * 1024 * 1024 },
     ));
   } catch (err) {

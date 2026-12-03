@@ -6,25 +6,38 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
-// Everything after "@jiffylabs/jiffy-cli@", up to a space, a quote, a
-// backtick or a closing bracket. Trailing sentence punctuation is dropped.
-const PIN_TOKEN_RE = /@jiffylabs\/jiffy-cli@([^\s`'")\]]*)/g;
+// What comes after "@jiffylabs/jiffy-cli@". It is either a quoted value, as
+// in @"^1" (the shell removes the quotes, so npm still sees a range), or
+// everything up to a space, a quote, a backtick or a closing bracket.
+// Trailing sentence punctuation is dropped from an unquoted value.
+const PIN_TOKEN_RE = /@jiffylabs\/jiffy-cli@(?:(["'])([^"'\s]+)\1|([^\s`'")\]]*))/g;
 
 // An exact version: x.y.z with an optional pre-release part.
 const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 // An install or run command that names the CLI with no version at all, such
 // as `npm install -g @jiffylabs/jiffy-cli` or `npx @jiffylabs/jiffy-cli`.
+// Only flags such as -g or --ignore-scripts may come between the command and
+// the package name, so a sentence that happens to mention npx and the package
+// is not mistaken for a command.
 const UNPINNED_RE =
-  /\b(?:npx|bunx|(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|exec|x|dlx|global\s+add))\b[^\n`|&;]*?@jiffylabs\/jiffy-cli(?![@\w/-])/g;
+  /\b(?:npx|bunx|(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|exec|x|dlx|global\s+add))(?:\s+-\S+)*\s+@jiffylabs\/jiffy-cli(?![@\w/-])/g;
 
+// Each pin in the text as { value, shown }: the version as npm sees it, and
+// the pin as it is written, for error messages.
 function pinTokens(text) {
-  return [...text.matchAll(PIN_TOKEN_RE)].map((m) => m[1].replace(/[.,;:!?]+$/, ""));
+  return [...text.matchAll(PIN_TOKEN_RE)].map((m) => {
+    if (m[2] !== undefined) return { value: m[2], shown: m[0] };
+    const value = m[3].replace(/[.,;:!?]+$/, "");
+    return { value, shown: `@jiffylabs/jiffy-cli@${value}` };
+  });
 }
 
 // The exact versions pinned in the text, such as "1.2.1".
 export function pinsIn(text) {
-  return pinTokens(text).filter((v) => EXACT_VERSION_RE.test(v));
+  return pinTokens(text)
+    .map((t) => t.value)
+    .filter((v) => EXACT_VERSION_RE.test(v));
 }
 
 // Pins that are not an exact version, such as @latest, @^1.2.0 or @<2.0.0,
@@ -33,8 +46,8 @@ export function pinsIn(text) {
 // "@jiffylabs/jiffy-cli@" in prose, with nothing after the @.
 export function badPinsIn(text) {
   const bad = pinTokens(text)
-    .filter((v) => v !== "" && v !== "<version>" && !EXACT_VERSION_RE.test(v))
-    .map((v) => `@jiffylabs/jiffy-cli@${v}`);
+    .filter(({ value }) => value !== "" && value !== "<version>" && !EXACT_VERSION_RE.test(value))
+    .map((t) => t.shown);
   for (const m of text.matchAll(UNPINNED_RE)) bad.push(m[0]);
   return bad;
 }
