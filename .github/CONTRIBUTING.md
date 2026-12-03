@@ -30,7 +30,7 @@ node .github/scripts/sync-skill.mjs <version>
 
 `<version>` must be an exact CLI version that is on npm. The script refuses a tag such as `latest` or a range before it downloads anything. It also refuses to run when a path it writes, or a folder above one, is a symlink. It downloads the package from the public npm registry with `npm pack`, which never runs install scripts. It never runs anything from the package and never runs git inside it. It checks the package's `skills/jiffy-scanner/` folder:
 
-- `SKILL.md` exists, and no file is a symlink, has a CR byte or is part of a `.git` folder.
+- `SKILL.md` exists, and no file is a symlink, has a CR byte or is part of a `.git` folder in any letter case.
 - `metadata.version` is an exact version.
 - `SKILL.md` has exactly two install pins, and every pin in the skill is at that version. No pin is a tag or a range.
 

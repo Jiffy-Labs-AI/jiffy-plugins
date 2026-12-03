@@ -95,7 +95,9 @@ function checkPackageSkill(pkgSkill) {
 
   for (const file of files) {
     const parts = file.path.split("/");
-    const git = parts.indexOf(".git");
+    // Compared in lower case, because macOS and Windows disks ignore letter
+    // case, so a .GIT folder there works as .git.
+    const git = parts.findIndex((p) => p.toLowerCase() === ".git");
     if (git !== -1) {
       gitEntries.add(parts.slice(0, git + 1).join("/"));
     } else if (file.symlink) {

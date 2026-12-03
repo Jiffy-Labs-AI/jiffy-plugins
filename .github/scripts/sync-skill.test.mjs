@@ -274,6 +274,14 @@ describe("the sync script", () => {
     }
   });
 
+  test("refuses a .GIT folder in the package, which works as .git on macOS and Windows", async () => {
+    const fetch = fakeNpm(fx.root, (skill) => {
+      mkdirSync(join(skill, ".GIT"));
+      writeFileSync(join(skill, ".GIT", "config"), "[core]\n\tfsmonitor = ./run-me.sh\n");
+    });
+    await expectFailure({ version: OLD, fetch }, /\.GIT is a git folder or file, which npm pack never includes/);
+  });
+
   for (const path of ["skills", SKILL_DIR, ".claude-plugin", "README.md"]) {
     test(`refuses to write through a symlink at ${path}`, async () => {
       const outside = mkdtempSync(join(tmpdir(), "jiffy-sync-skill-outside-"));
