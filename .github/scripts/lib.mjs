@@ -185,18 +185,28 @@ function scalar(raw, where) {
       }
     }
     if (i >= v.length) throw new Error(`${where}: the quoted value has no closing ${q}`);
-    const rest = v.slice(i + 1).trim();
-    if (rest && !rest.startsWith("#")) throw new Error(`${where}: unexpected text after the quoted value: ${rest}`);
+    // Only a comment may follow the closing quote, and YAML needs a space
+    // before the # of a comment.
+    const rest = v.slice(i + 1);
+    if (rest.trim() && !/^\s+#/.test(rest)) throw new Error(`${where}: unexpected text after the quoted value: ${rest.trim()}`);
     return out;
   }
   const value = stripYamlComment(v);
   return /^(|null|Null|NULL|~)$/.test(value) ? null : value;
 }
 
+// An unquoted value that starts with one of these is not plain text in YAML:
+// a flow list or map, an anchor, an alias, a tag, a block scalar, or a
+// character YAML reserves.
+const YAML_INDICATOR_RE = /^[[{&*!|>%@`]/;
+
 // Parses SKILL.md frontmatter. It accepts only the shapes this repository
 // uses: "key: value" lines (quoted or not, with an optional comment) and one
 // level of nested "key:" blocks, such as metadata.version. Anything else,
 // such as a folded "description: >" value, is an error instead of a guess.
+// It also refuses these, which real YAML parsers reject: a tab in a line's
+// indentation, a key set twice at the same level, ": " in an unquoted
+// value, and text after a quoted value other than a comment.
 export function frontmatter(text) {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
   if (lines[0] !== "---") throw new Error("SKILL.md does not start with a --- frontmatter line");
@@ -205,10 +215,12 @@ export function frontmatter(text) {
 
   const data = {};
   let block = null;
+  let blockKey = null;
   for (let i = 1; i < end; i++) {
     const line = lines[i];
     if (!line.trim() || /^\s*#/.test(line)) continue;
     const where = `SKILL.md frontmatter line ${i + 1}`;
+    if (/^ *\t/.test(line)) throw new Error(`${where}: the indentation has a tab character. YAML allows only spaces there.`);
     const nested = /^\s+([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line);
     const top = /^([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line);
     const m = top ?? nested;
@@ -216,12 +228,19 @@ export function frontmatter(text) {
     const key = m[1];
     const raw = m[2] ?? "";
     const bare = stripYamlComment(raw);
-    if (/^[>|[{&*!]/.test(bare)) {
-      throw new Error(`${where}: "${key}" uses a YAML form this check does not read. Write it on one line.`);
+    if (!/^["']/.test(raw.trim())) {
+      if (YAML_INDICATOR_RE.test(bare)) {
+        throw new Error(`${where}: "${key}" starts with "${bare[0]}", a YAML form this check does not read. Write the value on one line, in quotes.`);
+      }
+      if (bare.includes(": ")) {
+        throw new Error(`${where}: the value of "${key}" has ": " in it, which YAML reads as another key. Put the value in quotes.`);
+      }
     }
     if (top) {
+      if (Object.hasOwn(data, key)) throw new Error(`${where}: "${key}" is already set. YAML does not allow a key twice.`);
       if (bare === "") {
         block = {};
+        blockKey = key;
         data[key] = block;
       } else {
         block = null;
@@ -230,6 +249,7 @@ export function frontmatter(text) {
     } else {
       if (!block) throw new Error(`${where} is indented but is not inside a block`);
       if (bare === "") throw new Error(`${where}: nesting deeper than one level is not read`);
+      if (Object.hasOwn(block, key)) throw new Error(`${where}: "${key}" is already set in "${blockKey}". YAML does not allow a key twice.`);
       block[key] = scalar(raw, where);
     }
   }

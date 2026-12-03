@@ -61,6 +61,57 @@ test("frontmatter refuses YAML forms it does not read", () => {
   assert.throws(() => frontmatter("---\nname: x\n"), /no closing/);
 });
 
+// Real YAML parsers reject each of these, so the check must not read a value
+// from them that the tools would never see.
+test("frontmatter refuses a tab in a line's indentation", () => {
+  assert.throws(() => frontmatter('---\nmetadata:\n\tversion: "1.2.1"\n---\n'), /line 3: the indentation has a tab character/);
+  assert.throws(() => frontmatter('---\nmetadata:\n  \tversion: "1.2.1"\n---\n'), /line 3: the indentation has a tab character/);
+  assert.throws(() => frontmatter("---\n\tname: x\n---\n"), /line 2: the indentation has a tab character/);
+});
+
+test("frontmatter refuses a key set twice at the same level", () => {
+  assert.throws(() => frontmatter("---\nname: a\ndescription: d\nname: b\n---\n"), /line 4: "name" is already set\./);
+  assert.throws(() => frontmatter("---\nmetadata:\n  version: x\nmetadata:\n  other: y\n---\n"), /line 4: "metadata" is already set\./);
+  assert.throws(
+    () => frontmatter('---\nmetadata:\n  version: "1.2.1"\n  version: "9.9.9"\n---\n'),
+    /line 4: "version" is already set in "metadata"/,
+  );
+});
+
+test('frontmatter refuses ": " in an unquoted value', () => {
+  assert.throws(() => frontmatter("---\ndescription: Use it when: the user asks\n---\n"), /line 2: the value of "description" has ": " in it/);
+  assert.throws(() => frontmatter("---\nmetadata:\n  version: 1.2.1: x\n---\n"), /line 3: the value of "version" has ": " in it/);
+  assert.throws(() => frontmatter("---\nname: a: b # note\n---\n"), /has ": " in it/);
+});
+
+test("frontmatter refuses an unquoted value that starts with a YAML indicator", () => {
+  for (const c of ["[", "{", "&", "*", "!", "|", ">", "%", "@", "`"]) {
+    assert.throws(() => frontmatter(`---\nname: ${c}x\n---\n`), new RegExp(`"name" starts with "\\${c}", a YAML form this check does not read`), c);
+    assert.throws(() => frontmatter(`---\nmetadata:\n  version: ${c}x\n---\n`), /a YAML form this check does not read/, c);
+  }
+});
+
+test("frontmatter refuses text after a quoted value other than a comment", () => {
+  assert.throws(() => frontmatter('---\nname: "x" y\n---\n'), /unexpected text after the quoted value: y/);
+  assert.throws(() => frontmatter("---\nname: 'x'y\n---\n"), /unexpected text after the quoted value: y/);
+  assert.throws(() => frontmatter('---\nname: "x"# no space before the #\n---\n'), /unexpected text after the quoted value/);
+  assert.throws(() => frontmatter('---\nmetadata:\n  version: "1.2.1" 9\n---\n'), /unexpected text after the quoted value: 9/);
+});
+
+test("frontmatter refuses nesting deeper than one level", () => {
+  assert.throws(() => frontmatter("---\nmetadata:\n  inner:\n    version: x\n---\n"), /line 3: nesting deeper than one level is not read/);
+});
+
+test("frontmatter still reads valid YAML that is close to the refused forms", () => {
+  const fm = frontmatter(
+    '---\nname: a:b\n\t# a comment line may start with a tab\ndescription: x # a note: with a colon\nversion: "1"\t# a tab before the #\nmetadata:\n  version: "1.2.1"\n---\n',
+  );
+  assert.deepEqual(fm, { name: "a:b", description: "x", version: "1", metadata: { version: "1.2.1" } });
+  assert.equal(frontmatter("---\nname: 'a: b'\n---\n").name, "a: b");
+  assert.equal(frontmatter('---\nname: "@x [y]"\n---\n').name, "@x [y]");
+  assert.equal(frontmatter("---\nname: x@y\n---\n").name, "x@y");
+});
+
 test("markdownSection ignores headings inside code fences", () => {
   const text = "# Title\n\n## First run\n\n```sh\n# a shell comment\nnpm i @jiffylabs/jiffy-cli@1.2.1\n```\n\n### Sub\nmore\n\n## Next\nafter";
   const section = markdownSection(text, "First run");
