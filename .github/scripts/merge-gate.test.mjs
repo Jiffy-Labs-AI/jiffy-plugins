@@ -11,27 +11,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { compareDirs, fetchPackage, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { makeFixture } from "./fixture.mjs";
+import { fakeNpm, makeFixture } from "./fixture.mjs";
 
 const run = promisify(execFile);
-
-// Returns a fetch function that copies the fixture's skill into a fake
-// unpacked package, then lets `change` edit that package's skill folder.
-function fakeNpm(repoDir, change = () => {}) {
-  const calls = [];
-  const fetch = async (version, workDir) => {
-    calls.push(version);
-    const pkg = join(workDir, "package");
-    const skill = join(pkg, SKILL_DIR);
-    mkdirSync(skill, { recursive: true });
-    cpSync(join(repoDir, SKILL_DIR), skill, { recursive: true });
-    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@jiffylabs/jiffy-cli", version }));
-    change(skill, pkg);
-    return pkg;
-  };
-  fetch.calls = calls;
-  return fetch;
-}
 
 describe("the merge gate", () => {
   let fx;
