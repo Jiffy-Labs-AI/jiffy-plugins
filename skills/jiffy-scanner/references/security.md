@@ -12,6 +12,14 @@ Lookups, scans, audits and the install hook use `@jiffylabs/jiffy-cli`, installe
 
 The install hook never answers "allow", so it can't switch off an agent's own permission prompts. `jiffy audit` reports when this skill's files differ from the copy in the installed CLI, which catches a modified or replaced skill.
 
+## The Jiffy MCP server
+
+When the Jiffy MCP server is connected, the skill can also call its tools (Workflow 3a):
+
+- `list_installed_artifacts` uploads no files. It sends Jiffy a content hash of each installed skill and plugin folder, and the URL of each remote MCP server, to look up existing verdicts. Before the lookup, it removes the user name, password, query string and fragment from each URL, because those can hold the user's token. It does not look up a URL that does not parse, and its reply shows only each server's host.
+- `get_scan_result` and `list_recent_scans` only read results.
+- `scan_artifact` uploads a folder's text files to Jiffy, so the skill calls it only after the user says yes.
+
 ## Local mode
 
 - **Hash first:** the CLI hashes the artifact on your machine and asks whether your organization already scanned those exact bytes. If it did, nothing is uploaded.
