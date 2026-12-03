@@ -6,7 +6,14 @@ import { CHECKS, checkForbidden, runChecks } from "./check-repo.mjs";
 import { makeFixture, REPO_ROOT } from "./fixture.mjs";
 
 const SKILL_MD = "skills/jiffy-scanner/SKILL.md";
+const MARKETPLACE = ".claude-plugin/marketplace.json";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function expectAllPass(root) {
+  for (const [check, errors] of Object.entries(runChecks(root))) assert.deepEqual(errors, [], check);
+}
 
 // Asserts that only the named check fails, and that one of its messages
 // matches the pattern.
@@ -75,6 +82,49 @@ describe("with a copy of the repository", () => {
       j.plugins[0].hooks = "./hooks.json";
     });
     expectOnly(fx.root, "manifests", /plugins\[0\]: "hooks" must never be set/);
+  });
+
+  // Keys that newer tool versions load code or components from. None of
+  // them is on a list of forbidden keys, so only the allow-list stops them.
+  for (const key of ["monitors", "outputStyles", "workflows", "themes", "binaries", "settings"]) {
+    test(`"${key}" in .claude-plugin/plugin.json fails, because it is not on the allow-list`, () => {
+      fx.editJson(".claude-plugin/plugin.json", (j) => {
+        j[key] = "./x";
+      });
+      expectOnly(fx.root, "manifests", new RegExp(`^\\.claude-plugin/plugin\\.json: "${key}" is not on the allow-list of keys`));
+    });
+  }
+  test('"metadata" at the top of the marketplace fails, because it is not on the allow-list', () => {
+    fx.editJson(MARKETPLACE, (j) => {
+      j.metadata = { pluginRoot: "./other" };
+    });
+    expectOnly(fx.root, "manifests", /marketplace\.json: "metadata" is not on the allow-list of keys/);
+  });
+  test('"strict" in the marketplace entry fails, because it is not on the allow-list', () => {
+    fx.editJson(MARKETPLACE, (j) => {
+      j.plugins[0].strict = false;
+    });
+    expectOnly(fx.root, "manifests", /plugins\[0\]: "strict" is not on the allow-list of keys/);
+  });
+  test('"contextFileName" in gemini-extension.json fails, because it is not on the allow-list', () => {
+    fx.editJson("gemini-extension.json", (j) => {
+      j.contextFileName = "AGENTS.md";
+    });
+    expectOnly(fx.root, "manifests", /gemini-extension\.json: "contextFileName" is not on the allow-list of keys/);
+  });
+  test("listing metadata on the allow-list passes", () => {
+    fx.editJson(MARKETPLACE, (j) => {
+      j.$schema = "https://anthropic.com/claude-code/marketplace.schema.json";
+      j.plugins[0].category = "security";
+      j.plugins[0].tags = ["security"];
+    });
+    expectAllPass(fx.root);
+  });
+  test('a marketplace entry whose source is not "./" fails', () => {
+    fx.editJson(MARKETPLACE, (j) => {
+      j.plugins[0].source = { source: "github", repo: "someone/other-plugin" };
+    });
+    expectOnly(fx.root, "manifests", /plugins\[0\]\.source is .*, expected "\.\/"/);
   });
 
   // Versions
@@ -178,6 +228,32 @@ describe("with a copy of the repository", () => {
   test("a folder named like a forbidden root folder is allowed deeper down", () => {
     fx.write("skills/jiffy-scanner/references/commands/x.md", "x\n");
     for (const [check, errors] of Object.entries(runChecks(fx.root))) assert.deepEqual(errors, [], check);
+  });
+
+  // Files and folders that newer tool versions load on their own, and a
+  // second skill. None of them is on a list of forbidden names, so only the
+  // allow-list stops them.
+  for (const path of [
+    "monitors/monitors.json",
+    "output-styles/terse.md",
+    "workflows/review.md",
+    "themes/dark.json",
+    "sidecars/helper.json",
+    "sidecars.json",
+    "agents.json",
+    "rules.json",
+    "skills.json",
+    "skills/helper/SKILL.md",
+  ]) {
+    test(`adding ${path} fails, because it is not on the allow-list`, () => {
+      fx.write(path, "{}\n");
+      expectOnly(fx.root, "forbidden", new RegExp(`^${escapeRe(path)}: this file is not on the allow-list`));
+    });
+  }
+  test("a new file in an allowed folder passes", () => {
+    fx.write("assets/screenshot.png", PNG_SIGNATURE);
+    fx.write(".github/ISSUE_TEMPLATE/bug.md", "x\n");
+    expectAllPass(fx.root);
   });
   test("a file npm pack leaves out, under skills/, fails", () => {
     fx.write("skills/jiffy-scanner/.npmrc", "x\n");

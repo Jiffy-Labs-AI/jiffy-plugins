@@ -2,9 +2,9 @@
 // Pull request checks for jiffy-plugins (JIF-1561).
 //
 // Every file in this repository ships to users as the plugin, so these
-// checks guard what users get: valid manifests, one version everywhere, the
-// skill's frontmatter, the Cursor and Antigravity manifest fields, files that
-// must never be added, and Anthropic's size limits.
+// checks guard what users get: valid manifests with only allowed keys, one
+// version everywhere, the skill's frontmatter, the Cursor and Antigravity
+// manifest fields, the allow-list of files, and Anthropic's size limits.
 //
 // Run from the repository root: node .github/scripts/check-repo.mjs
 // It prints every failure, not only the first, and exits 1 if any check fails.
@@ -27,15 +27,45 @@ export const MANIFESTS = [
 ];
 export const MARKETPLACE = ".claude-plugin/marketplace.json";
 
+// The keys each manifest may have. Tools keep adding manifest keys that load
+// code or components on their own (Claude Code added "monitors",
+// "outputStyles", "themes" and more), so a list of keys to refuse would always
+// be one release behind. These lists allow the keys the files use today and
+// plainly harmless listing metadata, and nothing that loads code or
+// components. A new key must be added here on purpose, after checking that no
+// tool loads anything from it. The Cursor and Antigravity manifests have
+// allow-lists of their own, further down.
+const MANIFEST_KEYS = {
+  ".claude-plugin/plugin.json": [
+    "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords",
+    "icon", "privacyPolicyUrl", "termsOfServiceUrl", "supportUrl",
+  ],
+  "gemini-extension.json": ["name", "version", "description"],
+};
+const MARKETPLACE_KEYS = ["$schema", "name", "owner", "description", "plugins"];
+const MARKETPLACE_ENTRY_KEYS = [
+  "name", "source", "description", "version", "author", "homepage", "repository", "license", "keywords", "category", "tags",
+];
+
 // Manifest keys that make a tool load hooks, MCP servers, commands, agents or
-// rules on its own. They are forbidden for the same reason as the files under
-// "Files that must never be added" below.
+// rules on its own. They get their own message in every manifest. The Cursor
+// and Antigravity schemas list some of them as valid fields, so this is the
+// only check that refuses them there.
 const FORBIDDEN_MANIFEST_KEYS = ["hooks", "mcpServers", "lspServers", "commands", "agents", "rules"];
 
-function forbiddenKeys(where, json, errors) {
+// Reports each key of `json` that is forbidden, or that is not in `allowed`.
+// Pass `allowed` as null to check only the forbidden keys.
+function checkKeys(where, json, allowed, errors) {
   if (json === null || typeof json !== "object") return;
-  for (const key of FORBIDDEN_MANIFEST_KEYS) {
-    if (key in json) errors.push(`${where}: "${key}" must never be set, because it makes a tool load ${key} on its own`);
+  for (const key of Object.keys(json)) {
+    if (FORBIDDEN_MANIFEST_KEYS.includes(key)) {
+      errors.push(`${where}: "${key}" must never be set, because it makes a tool load ${key} on its own`);
+    } else if (allowed && !allowed.includes(key)) {
+      errors.push(
+        `${where}: "${key}" is not on the allow-list of keys in check-repo.mjs. ` +
+          "Add it there on purpose, and only if no tool loads code or components from it.",
+      );
+    }
   }
 }
 
@@ -76,13 +106,14 @@ export function checkManifests(repo) {
     const json = tryJson(repo, path, errors);
     if (json === undefined) continue;
     if (json?.name !== PLUGIN_NAME) errors.push(`${path}: "name" is ${JSON.stringify(json?.name)}, expected "${PLUGIN_NAME}"`);
-    forbiddenKeys(path, json, errors);
+    checkKeys(path, json, MANIFEST_KEYS[path] ?? null, errors);
   }
   const market = tryJson(repo, MARKETPLACE, errors);
   if (market !== undefined) {
     if (market.name !== MARKETPLACE_NAME) {
       errors.push(`${MARKETPLACE}: "name" is ${JSON.stringify(market.name)}, expected "${MARKETPLACE_NAME}"`);
     }
+    checkKeys(MARKETPLACE, market, MARKETPLACE_KEYS, errors);
     const plugins = Array.isArray(market.plugins) ? market.plugins : [];
     if (plugins.length !== 1) {
       errors.push(`${MARKETPLACE}: "plugins" must have exactly one entry, found ${plugins.length}`);
@@ -90,7 +121,12 @@ export function checkManifests(repo) {
       if (plugins[0]?.name !== PLUGIN_NAME) {
         errors.push(`${MARKETPLACE}: plugins[0].name is ${JSON.stringify(plugins[0]?.name)}, expected "${PLUGIN_NAME}"`);
       }
-      forbiddenKeys(`${MARKETPLACE} plugins[0]`, plugins[0], errors);
+      // Any other source would make Claude Code install a plugin from
+      // somewhere else, which none of these checks would ever see.
+      if (plugins[0]?.source !== "./") {
+        errors.push(`${MARKETPLACE}: plugins[0].source is ${JSON.stringify(plugins[0]?.source)}, expected "./"`);
+      }
+      checkKeys(`${MARKETPLACE} plugins[0]`, plugins[0], MARKETPLACE_ENTRY_KEYS, errors);
     }
   }
   return errors;
@@ -346,14 +382,34 @@ export function checkAntigravityManifest(repo) {
   return errors;
 }
 
-// --- Files that must never be added ----------------------------------------
+// --- The allow-list of files -----------------------------------------------
 
-// Tools load these on their own, so they must never ship in the plugin. The
-// tools look for these folders only at the plugin root, so a folder with the
-// same name deeper down, such as skills/jiffy-scanner/commands/, is allowed.
-// node_modules is forbidden at every depth.
-const FORBIDDEN_ROOT_DIRS = ["hooks", "rules", "commands", "agents", "bin", "policies", "docs", "node_modules"];
-const FORBIDDEN_ROOT_FILES = ["claude.md", "agents.md", "plugin.json", "hooks.json", ".lsp.json"];
+// Every tracked file must be one of ALLOWED_FILES or sit under one of
+// ALLOWED_DIRS. Tools load many files and folders on their own (hooks, MCP
+// servers, commands, agents, rules, monitors, output styles, themes, a second
+// skill and more), and each release can add new ones. A list of names to
+// refuse would always be one release behind, so this is an allow-list. A new
+// file or folder must be added here on purpose, after checking that no tool
+// loads it on its own. Names are compared exactly, including letter case.
+const ALLOWED_FILES = [
+  ".claude-plugin/plugin.json",
+  ".claude-plugin/marketplace.json",
+  ".cursor-plugin/plugin.json",
+  ".antigravity-plugin/plugin.json",
+  "gemini-extension.json",
+  "GEMINI.md",
+  "README.md",
+  "LICENSE",
+  "SECURITY.md",
+  ".gitattributes",
+  ".gitignore",
+];
+const ALLOWED_DIRS = ["assets/", ".github/", "skills/jiffy-scanner/"];
+
+const isAllowedPath = (path) => ALLOWED_FILES.includes(path) || ALLOWED_DIRS.some((dir) => path.startsWith(dir));
+
+// Even inside an allowed folder, these names are refused. MCP config files
+// make a tool start MCP servers, and node_modules never belongs here.
 const FORBIDDEN_ANYWHERE = [".mcp.json", "mcp.json", "mcp_config.json"];
 
 // npm pack always leaves these out, so a skill file with one of these names
@@ -377,9 +433,13 @@ export function checkForbidden(repo) {
     const name = lower.at(-1);
     if (file.symlink) errors.push(`${file.path}: symlinks are not allowed`);
     if (file.submodule) errors.push(`${file.path}: git submodules are not allowed`);
-    if (parts.length > 1 && FORBIDDEN_ROOT_DIRS.includes(lower[0])) errors.push(`${file.path}: the root folder "${parts[0]}/" must never be added`);
-    if (lower.slice(1, -1).includes("node_modules")) errors.push(`${file.path}: node_modules must never be added`);
-    if (parts.length === 1 && FORBIDDEN_ROOT_FILES.includes(name)) errors.push(`${file.path}: this root file must never be added`);
+    if (!isAllowedPath(file.path)) {
+      errors.push(
+        `${file.path}: this file is not on the allow-list in check-repo.mjs, and a file outside it must never be added. ` +
+          "If it is meant to ship, add it to the allow-list on purpose, after checking that no tool loads it on its own.",
+      );
+    }
+    if (lower.slice(0, -1).includes("node_modules")) errors.push(`${file.path}: node_modules must never be added`);
     if (FORBIDDEN_ANYWHERE.includes(name)) errors.push(`${file.path}: MCP config files must never be added`);
     if (OS_JUNK.includes(name) || lower.includes("__macosx")) errors.push(`${file.path}: OS junk files must never be added`);
     if (lower[0] === "skills") {

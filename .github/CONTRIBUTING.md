@@ -26,22 +26,27 @@ Every manifest and the skill use the same version. It is the version of the `jif
 
 `main` changes only through pull requests, and pull requests are squash-merged. Titles use the form `type(scope): imperative summary [JIF-123]`.
 
-## Files that must never be added
+## What the plugin may ship
 
-The Claude Code marketplace entry uses `source: "./"`, so the whole repository is the plugin and every file in it ships to users. Some tools also load certain files on their own. Never add:
+The Claude Code marketplace entry uses `source: "./"`, so the whole repository is the plugin and every file in it ships to users. Each tool also loads some files, folders and manifest keys on its own, such as hooks, MCP servers, commands, agents, rules, monitors, output styles and themes, and new tool releases add more. A list of names to refuse would always be one release behind, so `repo-checks` uses allow-lists instead:
 
-- `CLAUDE.md` or `AGENTS.md` at the root
-- a `hooks/`, `rules/`, `commands/`, `agents/` or `docs/` folder at the root. The tools look for these folders only at the root, so a folder with the same name deeper down is fine.
-- `node_modules/`, anywhere
-- an MCP config file anywhere: `.mcp.json`, `mcp.json` or `mcp_config.json`
-- `hooks`, `mcpServers`, `lspServers`, `commands`, `agents` or `rules` in a manifest. Tools load these from the manifest just as they load the files above.
-- a `plugin.json` at the root (two tools read that file, with different schemas)
-- symlinks
+- Every file that git tracks must be one of these files, or sit under `assets/`, `.github/` or `skills/jiffy-scanner/`: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `GEMINI.md`, `README.md`, `LICENSE`, `SECURITY.md`, `.gitattributes` and `.gitignore`. Anything else fails, including a second skill folder such as `skills/helper/`.
+- `.claude-plugin/plugin.json`, the marketplace file (its top level and its plugin entry) and `gemini-extension.json` may use only the keys on their allow-lists. These are the keys the files use today and plain listing metadata, such as `category` and `tags` in the marketplace entry. The marketplace entry's `source` must stay `"./"`. The Cursor and Antigravity manifests may use only the fields in each tool's own schema.
+- `hooks`, `mcpServers`, `lspServers`, `commands`, `agents` and `rules` are refused in every manifest, including the Cursor and Antigravity ones, whose schemas allow some of them.
+
+The allow-lists are in `check-repo.mjs`. To ship a new file, folder or manifest key, add it to the allow-list there on purpose, after you check that no tool loads anything from it on its own.
+
+Even inside the allowed folders, never add:
+
+- an MCP config file: `.mcp.json`, `mcp.json` or `mcp_config.json`
+- `node_modules/`
+- OS files such as `.DS_Store`, `Thumbs.db` or `desktop.ini`
+- symlinks or git submodules
 - secrets of any kind
 
-Also do not add other folders or files that one of the tools loads on its own, such as a root `bin/` or `policies/` folder, or a root `hooks.json` or `.lsp.json`. Keep every file that is not an image at 256 KiB or less, and keep the whole repository at 512 files or fewer. These are the limits for Anthropic's plugin directory.
+Under `skills/jiffy-scanner/`, also never add a file that `npm pack` always leaves out, such as `.gitignore`, `.npmrc`, `.DS_Store` or `package-lock.json`. The CLI package could never contain it, so the merge gate would fail on every pull request.
 
-Under `skills/`, also never add a file that `npm pack` always leaves out, such as `.gitignore`, `.npmrc`, `.DS_Store` or `package-lock.json`. The CLI package could never contain it, so the merge gate would fail on every pull request.
+Keep every file that is not an image at 256 KiB or less, and keep the whole repository at 512 files or fewer. These are the limits for Anthropic's plugin directory.
 
 ## Checks
 
@@ -49,7 +54,7 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 `ci.yml` runs four checks, which are required on `main`:
 
-- `repo-checks` runs `check-repo.mjs` and the tests. It checks that the five manifests are valid JSON and use the name `jiffy`, that the version is the same in every place listed above, that SKILL.md has a `name` and a `description`, the Cursor and Antigravity manifests' fields, the files that must never be added, and the size limits. It also checks every other `@jiffylabs/jiffy-cli@<version>` pin in the repository. It refuses a tag or a range, such as `@latest`, in place of a version, and an install command with no version at all.
+- `repo-checks` runs `check-repo.mjs` and the tests. It checks that the five manifests are valid JSON and use the name `jiffy`, that the version is the same in every place listed above, that SKILL.md has a `name` and a `description`, the Cursor and Antigravity manifests' fields, the allow-lists of files and manifest keys (see "What the plugin may ship"), and the size limits. It also checks every other `@jiffylabs/jiffy-cli@<version>` pin in the repository. It refuses a tag or a range, such as `@latest`, in place of a version, and an install command with no version at all.
 - `claude-validate`, `gemini-validate` and `antigravity-validate` run each tool's own validator. `agy plugin validate` runs without `--strict`, because Antigravity always warns that it never loads `GEMINI.md`. That file is for Gemini CLI, so the warning is expected. If Google removes the pinned Antigravity build, `antigravity-validate` passes with a warning and the schema check in `repo-checks` covers for it until someone updates the build (see "Bumping a validator").
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
