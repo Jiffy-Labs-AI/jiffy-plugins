@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { badPinsIn, frontmatter, markdownSection, pinsIn } from "./lib.mjs";
+import { plantGitCommand } from "./fixture.mjs";
+import { badPinsIn, frontmatter, listFiles, markdownSection, pinsIn } from "./lib.mjs";
 
 test("pinsIn finds exact versions and leaves out a trailing period", () => {
   assert.deepEqual(pinsIn("run npm i -g @jiffylabs/jiffy-cli@1.2.1."), ["1.2.1"]);
@@ -80,4 +84,28 @@ test("markdownSection ends at indented and setext headings", () => {
   assert.equal(markdownSection(setext, "First run"), "one\n");
   const notSetext = "## First run\none\n\n---\n\n- item\n---\ntwo\n## Next\nafter";
   assert.match(markdownSection(notSetext, "First run"), /two/);
+});
+
+test("listFiles with { git: false } never runs git, and lists a .git folder", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jiffy-lib-test-"));
+  try {
+    const folder = join(dir, "from-outside");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "a.md"), "a\n");
+    const marker = join(dir, "git-ran");
+    plantGitCommand(folder, marker);
+
+    const paths = listFiles(folder, "", { git: false }).map((f) => f.path);
+    assert.equal(existsSync(marker), false, "git ran a command from the folder's .git/config");
+    assert.ok(paths.includes("a.md"), paths.join(", "));
+    assert.ok(paths.includes(".git/config"), paths.join(", "));
+
+    // Without { git: false }, git lists the folder and runs the command. This
+    // shows that the planted command works, so the check above means
+    // something.
+    assert.deepEqual(listFiles(folder).map((f) => f.path), ["a.md"]);
+    assert.equal(existsSync(marker), true, "the planted command did not run, so this test checks nothing");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

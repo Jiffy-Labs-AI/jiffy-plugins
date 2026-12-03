@@ -85,12 +85,19 @@ function isGitRoot(dir) {
 //
 // In a git checkout the list comes from the git index, because users get only
 // what git tracks: an ignored .DS_Store or node_modules on a laptop is not
-// part of the plugin. Anywhere else (the unpacked npm package, test fixtures)
-// the folder is walked. Symlinks are reported and never followed.
-export function listFiles(root, sub = "") {
+// part of the plugin. Anywhere else (test fixtures) the folder is walked, and
+// a .git folder in it is left out. Symlinks are reported and never followed.
+//
+// Pass { git: false } for a folder that came from outside this repository,
+// such as an unpacked npm package. Then git is never run in it, because git
+// runs commands that a folder's own .git/config names (core.fsmonitor, for
+// example). The folder is always walked, and a .git folder in it is listed
+// like any other folder, so that the caller can refuse it.
+export function listFiles(root, sub = "", { git = true } = {}) {
   const base = sub ? join(root, sub) : root;
+  if (!git) return walk(base, { skipGit: false });
   if (isGitRoot(root)) return listGitFiles(root, sub);
-  return walk(base);
+  return walk(base, { skipGit: true });
 }
 
 function listGitFiles(root, sub) {
@@ -124,7 +131,7 @@ function listGitFiles(root, sub) {
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function walk(base) {
+function walk(base, { skipGit }) {
   const files = [];
   const visit = (dir) => {
     let entries;
@@ -140,7 +147,7 @@ function walk(base) {
       if (entry.isSymbolicLink()) {
         files.push({ path, abs, symlink: true, submodule: false });
       } else if (entry.isDirectory()) {
-        if (entry.name === ".git") continue;
+        if (skipGit && entry.name === ".git") continue;
         visit(abs);
       } else {
         files.push({ path, abs, symlink: false, submodule: false });

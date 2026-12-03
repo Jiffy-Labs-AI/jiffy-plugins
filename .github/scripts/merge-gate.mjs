@@ -83,10 +83,12 @@ export async function fetchPackage(version, workDir, exec = run) {
   }
 
   // Refuse an archive with any entry outside package/ before unpacking it.
+  // Also refuse a .git entry anywhere: npm pack never includes one, and git
+  // would run commands that its config names.
   const { stdout: listing } = await exec("tar", ["-tzf", tarball], { maxBuffer: 16 * 1024 * 1024 });
   for (const entry of listing.split("\n").filter(Boolean)) {
     const parts = entry.split("/");
-    if (parts[0] !== "package" || entry.startsWith("/") || parts.includes("..")) {
+    if (parts[0] !== "package" || entry.startsWith("/") || parts.includes("..") || parts.includes(".git")) {
       throw new Error(`the ${spec} archive has an unexpected entry: ${entry}`);
     }
   }
@@ -147,7 +149,9 @@ export async function runGate({ repoDir, fetch = fetchPackage }) {
       return { ok: false, version, message: `${PACKAGE} ${version} has no ${SKILL_DIR}/ folder, so it cannot be the release that bundles this skill.` };
     }
 
-    const diff = compareDirs({ root: repoDir, sub: SKILL_DIR }, { root: pkgSkill });
+    // Git is never run in the package: a .git folder in it could name a
+    // command for git to run. A .git folder there shows up as extra files.
+    const diff = compareDirs({ root: repoDir, sub: SKILL_DIR }, { files: listFiles(pkgSkill, "", { git: false }) });
     const ok = !diff.missing.length && !diff.extra.length && !diff.different.length;
     const lines = [
       ...diff.missing.map((p) => `    missing from the package: ${p}`),

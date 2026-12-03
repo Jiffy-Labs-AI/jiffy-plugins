@@ -6,12 +6,12 @@
 
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { compareDirs, fetchPackage, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { makeFixture } from "./fixture.mjs";
+import { makeFixture, plantGitCommand } from "./fixture.mjs";
 
 const run = promisify(execFile);
 
@@ -91,6 +91,19 @@ describe("the merge gate", () => {
     const result = await runGate({ repoDir: fx.root, fetch: fakeNpm(fx.root) });
     assert.equal(result.ok, false);
     assert.match(result.message, /more than one version/);
+  });
+
+  test("never runs git inside the package, and a .git folder there is a difference", async () => {
+    const marker = `${fx.root}-git-ran`; // outside the fixture
+    try {
+      const fetch = fakeNpm(fx.root, (skill) => plantGitCommand(skill, marker));
+      const result = await runGate({ repoDir: fx.root, fetch });
+      assert.equal(existsSync(marker), false, "git ran a command from the package's .git/config");
+      assert.equal(result.ok, false, result.message);
+      assert.ok(result.diff.extra.includes(".git/config"), result.message);
+    } finally {
+      rmSync(marker, { force: true });
+    }
   });
 
   test("compares files, not commits", async () => {
@@ -221,6 +234,12 @@ describe("fetchPackage with npm's real output", () => {
     const result = await gate(fakeNpmExec({ repoDir: fx.root, extra: ["evil"] }));
     assert.equal(result.ok, false);
     assert.match(result.message, /unexpected entry: evil/);
+  });
+
+  test("refuses a tarball with a .git folder, which npm pack never includes", async () => {
+    const result = await gate(fakeNpmExec({ repoDir: fx.root, extra: [`package/${SKILL_DIR}/.git`] }));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /unexpected entry: package\/skills\/jiffy-scanner\/\.git/);
   });
 });
 
