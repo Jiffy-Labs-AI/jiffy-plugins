@@ -5,10 +5,11 @@
 // From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between
 // this skill and the copy the CLI bundles at the same version as a modified
 // skill. So a skill change may merge only when that exact version is on npm
-// and its skills/jiffy-scanner/ folder matches this one file for file.
+// and its skills/jiffy-scanner/ folder matches this one file for file. The
+// skill is edited in jiffy-cli, and sync-skill.mjs copies it here from npm.
 //
-// The gate compares files, never commits: squash merges create new commits,
-// so the same files can have different commit hashes in the two repositories.
+// The gate compares files with the npm package, not with jiffy-cli's
+// repository: jiffy-cli is private, and the npm package is what users get.
 //
 // Run from the repository root: node .github/scripts/merge-gate.mjs
 // It downloads the package with `npm pack` (install scripts are never run)
@@ -140,7 +141,7 @@ export async function runGate({ repoDir, fetch = fetchPackage }) {
         return {
           ok: false,
           version,
-          message: `${PACKAGE} ${version} is not on npm. Publish the CLI release that bundles this skill first, then re-run this check.`,
+          message: `${PACKAGE} ${version} is not on npm. Edit the skill in jiffy-cli, not here. To copy it from a published CLI release, run: node .github/scripts/sync-skill.mjs <version>`,
         };
       }
       return { ok: false, version, message: `could not download ${PACKAGE} ${version}: ${err.message}` };

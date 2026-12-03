@@ -4,15 +4,13 @@ These notes are for the maintainers of this repository.
 
 ## Where the skill is edited
 
-This repository is the skill's source of truth. Edit `skills/jiffy-scanner/` here, not in jiffy-cli.
+jiffy-cli is the skill's source of truth. Edit the skill there, and never edit `skills/jiffy-scanner/` here. This repository copies that folder from a published CLI release on npm (JIF-1562). See "Syncing the skill from a CLI release" below.
 
-jiffy-cli bundles a copy of this folder, pinned to a commit in this repository (JIF-1562). From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
-
-The skill was last synced from jiffy-cli `main` at commit 6c5bc1d. Until JIF-1562 lands, jiffy-cli still has its own copy. If someone changes the skill there, bring the change here too, so it is not lost when jiffy-cli starts building from this repository.
+Every CLI release bundles the skill. From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
 
 ## One version everywhere
 
-Every manifest and the skill use the same version. It is the version of the `jiffy` CLI release that bundles the skill. When the version changes, change all of these in the same pull request:
+Every manifest and the skill use the same version. It is the skill's `metadata.version`, which jiffy-cli sets to the version of the CLI release that first bundles the skill. A later CLI release may bundle the same skill unchanged, so this version can be lower than the newest CLI release. The sync script sets the version in all of these places, and `repo-checks` checks that they agree:
 
 - `.claude-plugin/plugin.json`: `version`
 - `.claude-plugin/marketplace.json`: the `version` of the `jiffy` entry
@@ -21,6 +19,32 @@ Every manifest and the skill use the same version. It is the version of the `jif
 - `gemini-extension.json`: `version`
 - `skills/jiffy-scanner/SKILL.md`: `metadata.version`, and the two `@jiffylabs/jiffy-cli@<version>` install pins
 - `README.md`: the two `@jiffylabs/jiffy-cli@<version>` install commands under "First run"
+
+## Syncing the skill from a CLI release
+
+After a CLI release is published to npm, copy its skill here from the repository root:
+
+```sh
+node .github/scripts/sync-skill.mjs <version>
+```
+
+`<version>` must be an exact CLI version that is on npm. The script refuses a tag such as `latest` or a range before it downloads anything. It downloads the package from the public npm registry with `npm pack`, which never runs install scripts, and checks the package's `skills/jiffy-scanner/` folder:
+
+- `SKILL.md` exists, and no file is a symlink or has a CR byte.
+- `metadata.version` is an exact version.
+- `SKILL.md` has exactly two install pins, and every pin in the skill is at that version. No pin is a tag or a range.
+
+It also works out the new manifests and README before it writes anything. If any check fails, it changes nothing.
+
+Otherwise it replaces `skills/jiffy-scanner/` with the package's folder, so a file that the release no longer has is removed. It sets the skill's `metadata.version` in every manifest and in the README's install commands, and changes nothing else in those files. If everything already matches, it says so and writes nothing. If a write fails halfway, it prints the command that restores the repository.
+
+The script runs on macOS and Linux only, like `merge-gate.mjs`. Both run `npm` with Node's `execFile`, which cannot start `npm.cmd` on Windows.
+
+Then:
+
+1. `git add -A skills/jiffy-scanner`, so that `check-repo.mjs` sees new and removed files.
+2. Run the checks (see "Checks" below), including `node .github/scripts/merge-gate.mjs`.
+3. Open a pull request titled `chore(skill): sync jiffy-scanner from CLI <version>`.
 
 ## Pull requests
 
@@ -59,7 +83,7 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
 
-`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files, never commits: pull requests are squash-merged, so the commit that jiffy-cli pinned never lands on `main`, but the files are the same. The check becomes required once CLI 1.2.1 is on npm (JIF-1599). Until then it fails on every pull request without blocking the merge.
+`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm (JIF-1599). Until then it fails on every pull request without blocking the merge.
 
 Run the same checks on your own computer, from the repository root:
 
@@ -73,11 +97,10 @@ node .github/scripts/merge-gate.mjs
 
 ### The release order for a skill change
 
-1. Open a pull request here.
-2. jiffy-cli pins a commit from that pull request's branch (JIF-1562).
-3. The CLI release is published to npm.
-4. Re-run the `merge-gate` check on the pull request. A failed result does not update by itself after the release is published.
-5. Squash-merge the pull request.
+1. Change the skill in jiffy-cli. A skill that differs from the npm release at its `metadata.version` needs the next unreleased version, set the same in `metadata.version`, both install pins and jiffy-cli's `package.json`.
+2. Publish that CLI release to npm.
+3. Here, run `node .github/scripts/sync-skill.mjs <version>` with that release's version, and open a pull request (see "Syncing the skill from a CLI release").
+4. When every check passes, including `merge-gate`, squash-merge the pull request.
 
 ### Bumping a validator
 

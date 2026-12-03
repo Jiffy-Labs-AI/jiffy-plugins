@@ -88,9 +88,10 @@ describe("the merge gate", () => {
   });
 
   test("compares files, not commits", async () => {
-    // The repository gets a commit of its own. The package is built from the
-    // same files with no git history at all, as npm packages are. The gate
-    // still passes, because only the files are compared.
+    // The repository gets a commit of its own, and the package is built from
+    // the same files with no git history at all, as npm packages are. The
+    // gate still passes, because it compares only the files with the npm
+    // package and never looks at a commit in either repository.
     const git = (...args) =>
       execFileSync("git", ["-C", fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", ...args], {
         stdio: "ignore",
@@ -177,13 +178,13 @@ describe("fetchPackage with npm's real output", () => {
   test("a version that is not on npm (ETARGET) fails as not on npm", async () => {
     const result = await gate(fakeNpmExec({ fail: NPM_ETARGET }));
     assert.equal(result.ok, false);
-    assert.match(result.message, /is not on npm\. Publish the CLI release/);
+    assert.match(result.message, /is not on npm\. Edit the skill in jiffy-cli, not here\. .*sync-skill\.mjs <version>/);
   });
 
   test("a package that is not on npm (E404) fails as not on npm", async () => {
     const result = await gate(fakeNpmExec({ fail: NPM_E404 }));
     assert.equal(result.ok, false);
-    assert.match(result.message, /is not on npm\. Publish the CLI release/);
+    assert.match(result.message, /is not on npm\. Edit the skill in jiffy-cli, not here\. .*sync-skill\.mjs <version>/);
   });
 
   test("any other npm failure is reported as a failed download", async () => {
