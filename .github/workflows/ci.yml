@@ -1,8 +1,9 @@
 # Pull request checks for jiffy-plugins (JIF-1561).
 #
-# The job ids are the check names in the "main" ruleset. Do not rename them,
-# add a matrix or add "paths:" filters: a required check that never reports
-# blocks every merge.
+# The job ids are the check names that the "main" ruleset should require. A
+# maintainer adds each one to the ruleset. Do not rename them, add a matrix or
+# add "paths:" filters: a required check that never reports blocks every
+# merge.
 
 name: ci
 
