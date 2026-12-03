@@ -67,12 +67,14 @@ If the Jiffy hook is installed, it also checks the install command when it runs.
 1. Run `jiffy audit --json --report` (if `jiffy` is missing, follow Setup first). It checks every skill, plugin and MCP server installed for Claude Code, Codex, Cursor, Claude Desktop and VS Code, and sends them to the org's Jiffy Inventory.
 2. Show the user what needs action, `block` first, then `review`. Number the list and show at most five at a time. For each issue give the name, where it is installed, why (`reasons` and `rules`), and the fix.
 3. Ask before each fix: "Fix #1 now? It moves the skill to ~/.jiffy/quarantine, and you can move it back later." Only act on a clear yes.
-4. On yes, run the issue's `remediation` command exactly as given. It is always one of these forms; if it is not, do not run it and show it to the user instead:
+4. On yes, apply the issue's `remediation`. It is always one of these forms; if it is not, do not act on it and show it to the user instead. Run these commands exactly as given:
    - `mkdir -p ~/.jiffy/quarantine && mv '<path>' ~/.jiffy/quarantine/`
    - `claude mcp remove '<name>' -s <scope>`, or `codex mcp remove '<name>'`
    - `claude plugin uninstall '<plugin>'`
    - `jiffy setup --no-audit --no-login`, which reinstalls the Jiffy skill when the audit finds it modified
-   - `remove "<name>" from <config file>, then restart the app`. Edit that one entry, and nothing else, in the config file.
+
+   The last form is an instruction, not a command, so never run it in a shell:
+   - `remove "<name>" from <config file>, then restart the app`. Open that config file, delete that one entry and nothing else, save the file, and ask the user to restart the app.
 5. After the fixes, run `jiffy audit --json` again and report what is still open.
 6. If the user says no, or wants to wait, give them the fix commands to run themselves.
 
