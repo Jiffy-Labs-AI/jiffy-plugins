@@ -1,0 +1,158 @@
+# Pull request checks for jiffy-plugins (JIF-1561).
+#
+# The job ids are the check names in the "main" ruleset. Do not rename them,
+# add a matrix or add "paths:" filters: a required check that never reports
+# blocks every merge.
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The validator versions. Bump one at a time, and check its release notes
+  # for new validation rules before you do.
+  CLAUDE_CODE_VERSION: 2.1.332
+  GEMINI_CLI_VERSION: 0.71.1
+  # Google publishes no pinned download for Antigravity and no checksum, so
+  # the build id and the sha256 below were found and computed by us. When you
+  # bump AGY_VERSION, update AGY_BUILD and AGY_SHA256 together.
+  AGY_VERSION: 1.5.21
+  AGY_BUILD: "6662629461196800"
+  AGY_SHA256: 45c992ac7a08475fe895a4fc7cbb865f62d8454027f2f5174a5902c4621b426b
+
+jobs:
+  repo-checks:
+    name: repo-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+      - name: Check manifests, versions, files and limits
+        run: node .github/scripts/check-repo.mjs
+      - name: Test the checks and the merge gate
+        run: |
+          set -o pipefail
+          node --test --test-reporter=spec .github/scripts/*.test.mjs | tee "$RUNNER_TEMP/test.log"
+          # Fail if no tests ran: node --test passes when it finds none.
+          grep -Eq '^(ℹ|#) tests [1-9][0-9]*$' "$RUNNER_TEMP/test.log"
+
+  claude-validate:
+    name: claude-validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DISABLE_AUTOUPDATER: "1"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+      - name: Install Claude Code ${{ env.CLAUDE_CODE_VERSION }}
+        # The native binary download sometimes stalls, so try up to 3 times.
+        run: |
+          for attempt in 1 2 3; do
+            if npm install -g --include=optional "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Could not install Claude Code ${CLAUDE_CODE_VERSION}"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+          # Newer npm versions skip install scripts unless they are allowed.
+          # Without its postinstall step, claude has no native binary, so run
+          # that step from inside the package folder if it was skipped.
+          if ! claude --version >/dev/null 2>&1; then
+            (cd "$(npm root -g)/@anthropic-ai/claude-code" && node install.cjs)
+          fi
+          claude --version | grep -F "$CLAUDE_CODE_VERSION"
+      - name: claude plugin validate
+        run: claude plugin validate .
+
+  gemini-validate:
+    name: gemini-validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+      - name: Install Gemini CLI ${{ env.GEMINI_CLI_VERSION }}
+        run: |
+          npm install -g "@google/gemini-cli@${GEMINI_CLI_VERSION}"
+          gemini --version | grep -F "$GEMINI_CLI_VERSION"
+      - name: gemini extensions validate
+        run: gemini extensions validate ./
+
+  antigravity-validate:
+    name: antigravity-validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AGY_CLI_DISABLE_AUTO_UPDATE: "true"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install Antigravity CLI ${{ env.AGY_VERSION }}
+        id: install
+        # The official installer always installs the latest version, so the
+        # pinned build is downloaded and checked against our own hash instead.
+        #
+        # If Google removes this build (HTTP 403, 404 or 410), the job warns
+        # and skips "agy plugin validate" instead of blocking every pull
+        # request. The Antigravity schema check in repo-checks still runs, which
+        # is the fallback the ticket asks for. A network error, a server error
+        # or a wrong hash still fails the job.
+        run: |
+          cd "$RUNNER_TEMP"
+          url="https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/linux-x64/cli_linux_x64.tar.gz"
+          status=$(curl -sSL --retry 3 -o cli_linux_x64.tar.gz -w '%{http_code}' "$url")
+          case "$status" in
+            200) ;;
+            403|404|410)
+              echo "::warning::The pinned Antigravity CLI ${AGY_VERSION} build is gone (HTTP ${status}), so agy plugin validate was skipped. The Antigravity schema check in repo-checks still ran. Update AGY_VERSION, AGY_BUILD and AGY_SHA256 in ci.yml."
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            *)
+              echo "::error::Downloading the Antigravity CLI failed with HTTP ${status}"
+              exit 1
+              ;;
+          esac
+          echo "${AGY_SHA256}  cli_linux_x64.tar.gz" | sha256sum -c -
+          mkdir -p bin
+          tar -xzf cli_linux_x64.tar.gz -C bin antigravity
+          mv bin/antigravity bin/agy
+          chmod +x bin/agy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/agy" --version | grep -F "$AGY_VERSION"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+      - name: agy plugin validate
+        if: steps.install.outputs.available == 'true'
+        # Not --strict: agy warns that GEMINI.md is not an Antigravity file.
+        # That file is for Gemini CLI, so the warning is expected.
+        run: agy plugin validate ./
