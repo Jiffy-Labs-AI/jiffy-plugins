@@ -104,6 +104,12 @@ describe("the merge gate", () => {
   });
 });
 
+// The message for a version that is not on npm. It says to re-run the check
+// once a release that is about to be published is out, and otherwise to
+// edit the skill in jiffy-cli and sync it.
+const NOT_ON_NPM =
+  /is not on npm\. If that release is about to be published, re-run this check once it is on npm\. Otherwise, edit the skill in jiffy-cli, not here, .*sync-skill\.mjs <version>/;
+
 // npm's real output for a version that does not exist, captured from npm 12.
 // npm 10 prints the same "code" lines.
 const NPM_ETARGET = {
@@ -178,13 +184,13 @@ describe("fetchPackage with npm's real output", () => {
   test("a version that is not on npm (ETARGET) fails as not on npm", async () => {
     const result = await gate(fakeNpmExec({ fail: NPM_ETARGET }));
     assert.equal(result.ok, false);
-    assert.match(result.message, /is not on npm\. Edit the skill in jiffy-cli, not here\. .*sync-skill\.mjs <version>/);
+    assert.match(result.message, NOT_ON_NPM);
   });
 
   test("a package that is not on npm (E404) fails as not on npm", async () => {
     const result = await gate(fakeNpmExec({ fail: NPM_E404 }));
     assert.equal(result.ok, false);
-    assert.match(result.message, /is not on npm\. Edit the skill in jiffy-cli, not here\. .*sync-skill\.mjs <version>/);
+    assert.match(result.message, NOT_ON_NPM);
   });
 
   test("any other npm failure is reported as a failed download", async () => {

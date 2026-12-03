@@ -141,7 +141,9 @@ export async function runGate({ repoDir, fetch = fetchPackage }) {
         return {
           ok: false,
           version,
-          message: `${PACKAGE} ${version} is not on npm. Edit the skill in jiffy-cli, not here. To copy it from a published CLI release, run: node .github/scripts/sync-skill.mjs <version>`,
+          message:
+            `${PACKAGE} ${version} is not on npm. If that release is about to be published, re-run this check once it is on npm. ` +
+            "Otherwise, edit the skill in jiffy-cli, not here, and copy it from a published CLI release with: node .github/scripts/sync-skill.mjs <version>",
         };
       }
       return { ok: false, version, message: `could not download ${PACKAGE} ${version}: ${err.message}` };

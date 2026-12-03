@@ -1,8 +1,9 @@
 // Tests for the sync script. They never touch the network: `fetch` is
 // replaced with fakeNpm, which builds a fake unpacked npm package from the
-// fixture's skill and lets a test change it. A sync that fails must leave the
-// fixture exactly as it was, so every failure test compares every file
-// before and after.
+// fixture's skill and lets a test change it. A sync that fails a check must
+// leave the fixture exactly as it was, so every such test compares every
+// file before and after. A write that fails halfway is tested on its own, at
+// the end.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

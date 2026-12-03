@@ -13,7 +13,9 @@
 // with `npm pack` (install scripts are never run) into a temporary folder
 // that is deleted afterwards. Nothing from the package is run, and git is
 // never run inside it. It checks everything and works out every change
-// before it writes anything, so a failure leaves the repository as it was.
+// before it writes anything, so a failed check leaves the repository as it
+// was. A write that fails halfway can leave some files changed, so then it
+// prints a command (RESTORE below) that restores the files it writes.
 // Like the merge gate, it runs on macOS and Linux only, because
 // execFile("npm") cannot start npm.cmd on Windows.
 

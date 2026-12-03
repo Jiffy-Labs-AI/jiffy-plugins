@@ -42,7 +42,7 @@ The script runs on macOS and Linux only, like `merge-gate.mjs`. Both run `npm` w
 
 Then:
 
-1. `git add -A skills/jiffy-scanner`, so that `check-repo.mjs` sees new and removed files.
+1. `git add -A skills/jiffy-scanner`. The merge gate and `check-repo.mjs` list this repository's files from the git index, so they see a new file only after `git add`.
 2. Run the checks (see "Checks" below), including `node .github/scripts/merge-gate.mjs`.
 3. Open a pull request titled `chore(skill): sync jiffy-scanner from CLI <version>`.
 
@@ -93,7 +93,7 @@ node --test .github/scripts/*.test.mjs
 node .github/scripts/merge-gate.mjs
 ```
 
-`check-repo.mjs` reads the files that git tracks, so `git add` a new file before you run it.
+`check-repo.mjs` and `merge-gate.mjs` read the files that git tracks, so `git add` a new file before you run them.
 
 ### The release order for a skill change
 
