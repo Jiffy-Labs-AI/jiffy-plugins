@@ -47,11 +47,13 @@ const MARKETPLACE_ENTRY_KEYS = [
   "name", "source", "description", "version", "author", "homepage", "repository", "license", "keywords", "category", "tags",
 ];
 
-// Manifest keys that make a tool load hooks, MCP servers, commands, agents or
-// rules on its own. They get their own message in every manifest. The Cursor
+// Manifest keys that make a tool load hooks, MCP servers, commands, agents,
+// rules or skills from a path of their choosing. They get their own message in every manifest. The Cursor
 // and Antigravity schemas list some of them as valid fields, so this is the
 // only check that refuses them there.
-const FORBIDDEN_MANIFEST_KEYS = ["hooks", "mcpServers", "lspServers", "commands", "agents", "rules"];
+// `skills` is refused too: every tool already reads skills/ by default, and
+// a path here could point a tool at a second skill somewhere else.
+const FORBIDDEN_MANIFEST_KEYS = ["hooks", "mcpServers", "lspServers", "commands", "agents", "rules", "skills"];
 
 // Reports each key of `json` that is forbidden, or that is not in `allowed`.
 // Pass `allowed` as null to check only the forbidden keys.
@@ -403,8 +405,12 @@ const ALLOWED_FILES = [
   "SECURITY.md",
   ".gitattributes",
   ".gitignore",
+  ".github/CODEOWNERS",
+  ".github/CONTRIBUTING.md",
 ];
-const ALLOWED_DIRS = ["assets/", ".github/", "skills/jiffy-scanner/"];
+// Only the two .github folders the checks need. Everything under .github ships
+// to users too, so a file such as .github/skills/x/SKILL.md must not pass.
+const ALLOWED_DIRS = ["assets/", ".github/scripts/", ".github/workflows/", "skills/jiffy-scanner/"];
 
 const isAllowedPath = (path) => ALLOWED_FILES.includes(path) || ALLOWED_DIRS.some((dir) => path.startsWith(dir));
 

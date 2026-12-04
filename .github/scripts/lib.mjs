@@ -208,7 +208,7 @@ const YAML_INDICATOR_RE = /^[[{&*!|>%@`]/;
 // indentation, a key set twice at the same level, ": " in an unquoted
 // value, and text after a quoted value other than a comment.
 export function frontmatter(text) {
-  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   if (lines[0] !== "---") throw new Error("SKILL.md does not start with a --- frontmatter line");
   const end = lines.indexOf("---", 1);
   if (end === -1) throw new Error("SKILL.md frontmatter has no closing --- line");

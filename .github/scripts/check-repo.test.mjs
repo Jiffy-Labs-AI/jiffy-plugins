@@ -201,8 +201,20 @@ describe("with a copy of the repository", () => {
     fx.editJson(".cursor-plugin/plugin.json", (j) => {
       j.skills = "../skills";
     });
-    expectOnly(fx.root, "cursor", /contains "\.\."/);
+    const results = runChecks(fx.root);
+    assert.match(results.cursor.join("\n"), /contains "\.\."/);
+    assert.match(results.manifests.join("\n"), /"skills" must never be set/);
   });
+  // A skills path could point a tool at a second skill, for example one under
+  // .github/, so the key is refused in every manifest.
+  for (const path of [".cursor-plugin/plugin.json", ".antigravity-plugin/plugin.json"]) {
+    test(`"skills" in ${path} fails, even with a path inside the plugin`, () => {
+      fx.editJson(path, (j) => {
+        j.skills = "./.github/skills";
+      });
+      assert.match(runChecks(fx.root).manifests.join("\n"), /"skills" must never be set/);
+    });
+  }
 
   // Antigravity
   test("an Antigravity manifest with an unknown field fails", () => {
@@ -244,6 +256,10 @@ describe("with a copy of the repository", () => {
     "rules.json",
     "skills.json",
     "skills/helper/SKILL.md",
+    // Everything under .github ships to users too.
+    ".github/skills/x/SKILL.md",
+    ".github/ISSUE_TEMPLATE/bug.md",
+    ".github/notes.md",
   ]) {
     test(`adding ${path} fails, because it is not on the allow-list`, () => {
       fx.write(path, "{}\n");
@@ -252,7 +268,7 @@ describe("with a copy of the repository", () => {
   }
   test("a new file in an allowed folder passes", () => {
     fx.write("assets/screenshot.png", PNG_SIGNATURE);
-    fx.write(".github/ISSUE_TEMPLATE/bug.md", "x\n");
+    fx.write(".github/workflows/notes.yml", "x: 1\n");
     expectAllPass(fx.root);
   });
   test("a file npm pack leaves out, under skills/, fails", () => {
