@@ -25,12 +25,13 @@ Jiffy scans AI artifacts (skills, plugins, MCP servers) for malicious or risky b
 
 ## Setup
 
-Every workflow needs the Jiffy CLI:
+Every workflow needs the Jiffy CLI. This skill needs `jiffy` 1.2.1 or newer.
 
-1. Run `jiffy --version`. If it prints a version older than the one in the install command in step 2, the CLI is out of date and lacks commands this skill uses. Ask: "Your Jiffy CLI is out of date. Update it now?" On a clear yes, run only the install command from step 2, exactly as written, without `jiffy setup`. Then, or if the version is not older, run `jiffy status`. If that says "Not logged in", run `jiffy login` with a timeout of at least 10 minutes. It opens a browser sign-in; tell the user to approve the device there.
+1. Run `jiffy --version`. If it prints a version older than the one this skill needs, the CLI lacks commands this skill uses. Ask: "Your Jiffy CLI is older than this skill needs. Update it now?" On a clear yes, run only the install command from step 2, exactly as written, without `jiffy setup`. If the user says no, tell them that some steps may fail, and carry on. A newer CLI than the one in step 2 is fine; never offer to change it. Then run `jiffy status`. If that says "Not logged in", run `jiffy login` with a timeout of at least 10 minutes. It opens a browser sign-in; tell the user to approve the device there.
 2. If `jiffy` is missing and you can run commands on the user's own computer (Claude Code, Codex, Cursor, Gemini CLI or Antigravity), ask first: "Jiffy needs its CLI to scan. Install it now? This runs `npm install -g --ignore-scripts @jiffylabs/jiffy-cli@1.2.1` (or `pnpm add -g @jiffylabs/jiffy-cli@1.2.1` if pnpm is installed), then `jiffy setup`. Setup opens a browser sign-in, adds Jiffy's install hooks to Claude Code, Codex and Cursor if they are installed, and runs a first audit of the skills, plugins and MCP servers already on this computer. That audit uploads the files of any that your organization has not scanned before, and reports what is installed to your Jiffy Inventory." On a clear yes, run both, with the package name and version exactly as written. If the user wants the CLI but no audit yet, run `jiffy setup --no-audit` instead. Give `jiffy setup` a timeout of at least 10 minutes. If your tool cannot wait that long, ask the user to run `jiffy setup` in a terminal.
    - In Gemini CLI and Antigravity, `jiffy setup` signs the user in but adds no hooks, because Jiffy's hooks work only in Claude Code, Codex and Cursor. This skill still works: it runs the same lookups and scans before every install. Tell the user that nothing checks installs they make without you.
 3. If you cannot run commands on the user's own computer (for example in Claude Desktop or claude.ai), say that Jiffy needs an agent that can run commands on this computer, such as Claude Code, Codex, Cursor, Gemini CLI or Antigravity, with the Jiffy CLI. Give no verdict.
+4. If a `jiffy` command fails with "unknown command" or "unknown option", the installed CLI is older than this skill expects. Offer the same update as in step 1.
 
 Never ask for a token, password or API key in chat, and never print one.
 

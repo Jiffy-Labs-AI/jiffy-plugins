@@ -239,7 +239,36 @@ export function checkSkill(repo) {
   for (const key of ["name", "description"]) {
     if (typeof fm[key] !== "string" || !fm[key].trim()) errors.push(`${SKILL_MD}: frontmatter "${key}" is missing or empty`);
   }
+  errors.push(...checkMinimumCli(repo.text(SKILL_MD), fm.metadata?.version));
   return errors;
+}
+
+// The skill names the lowest CLI version it needs, and the agent offers a CLI
+// update only when the installed CLI is older. jiffy-cli checks the same
+// sentence. It must be there once, and it cannot be newer than the skill's own
+// version, because then no published CLI would be new enough.
+const MINIMUM_CLI_RE = /This skill needs `jiffy` (\S+) or newer\./g;
+
+function checkMinimumCli(text, skillVersion) {
+  const found = [...text.matchAll(MINIMUM_CLI_RE)].map((m) => m[1]);
+  if (found.length !== 1) {
+    return [`${SKILL_MD}: expected the sentence "This skill needs \`jiffy\` <version> or newer." once, found it ${found.length} times`];
+  }
+  const minimum = found[0];
+  if (!/^\d+\.\d+\.\d+$/.test(minimum)) return [`${SKILL_MD}: the minimum CLI version "${minimum}" is not a plain x.y.z version`];
+  if (typeof skillVersion === "string" && compareCore(minimum, skillVersion) > 0) {
+    return [`${SKILL_MD}: the skill needs CLI ${minimum}, which is newer than the skill's own version ${skillVersion}`];
+  }
+  return [];
+}
+
+// Compares the x.y.z part of two versions. Returns a negative number when a is
+// older, 0 when equal, and a positive number when a is newer.
+function compareCore(a, b) {
+  const pa = a.split(/[-+]/)[0].split(".").map(Number);
+  const pb = b.split(/[-+]/)[0].split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
 }
 
 // --- Cursor manifest -------------------------------------------------------
