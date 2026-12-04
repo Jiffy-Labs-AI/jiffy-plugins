@@ -1,0 +1,35 @@
+# The npm merge gate for jiffy-plugins (JIF-1561).
+#
+# It passes only when the CLI version the skill pins is on npm and that
+# package's skills/jiffy-scanner/ matches this repository file for file.
+# It is not a required check until that version is published (JIF-1599).
+# After a new CLI version is published, re-run this check on open pull
+# requests: an old failed result does not update by itself.
+
+name: merge-gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  merge-gate:
+    name: merge-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+      - name: Compare the skill with the pinned CLI package on npm
+        run: node .github/scripts/merge-gate.mjs
