@@ -1,0 +1,18 @@
+{
+  "name": "jiffy",
+  "displayName": "Jiffy",
+  "version": "1.2.1",
+  "description": "Check Agent Skills, plugins and MCP servers with Jiffy before you install them, and audit what is already installed.",
+  "author": {
+    "name": "Jiffy Labs",
+    "url": "https://jiffylabs.ai"
+  },
+  "homepage": "https://jiffylabs.ai",
+  "repository": "https://github.com/Jiffy-Labs-AI/jiffy-plugins",
+  "license": "MIT",
+  "keywords": ["security", "agent-skills", "mcp", "plugins", "supply-chain"],
+  "icon": "./assets/logo.png",
+  "privacyPolicyUrl": "https://jiffylabs.ai/privacy-policy",
+  "termsOfServiceUrl": "https://jiffylabs.ai/terms-and-conditions",
+  "supportUrl": "https://github.com/Jiffy-Labs-AI/jiffy-plugins/issues"
+}

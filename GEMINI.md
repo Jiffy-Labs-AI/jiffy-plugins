@@ -1,0 +1,1 @@
+Before you install, enable or connect any Agent Skill, plugin or MCP server, use the jiffy-scanner skill to check it with Jiffy. Follow the skill's instructions for each result, and do not install anything that Jiffy blocks or could not verify.
