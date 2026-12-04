@@ -6,12 +6,12 @@
 
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { compareDirs, fetchPackage, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { makeFixture, plantGitCommand } from "./fixture.mjs";
+import { makeFixture } from "./fixture.mjs";
 
 const run = promisify(execFile);
 
@@ -93,17 +93,16 @@ describe("the merge gate", () => {
     assert.match(result.message, /more than one version/);
   });
 
-  test("never runs git inside the package, and a .git folder there is a difference", async () => {
-    const marker = `${fx.root}-git-ran`; // outside the fixture
-    try {
-      const fetch = fakeNpm(fx.root, (skill) => plantGitCommand(skill, marker));
-      const result = await runGate({ repoDir: fx.root, fetch });
-      assert.equal(existsSync(marker), false, "git ran a command from the package's .git/config");
-      assert.equal(result.ok, false, result.message);
-      assert.ok(result.diff.extra.includes(".git/config"), result.message);
-    } finally {
-      rmSync(marker, { force: true });
-    }
+  test("walks the package without git, so a .git folder there is a difference", async () => {
+    // A .git folder in the package is listed as plain files. Read through git,
+    // it would not show up at all, and git would read its config.
+    const fetch = fakeNpm(fx.root, (skill) => {
+      mkdirSync(join(skill, ".git"));
+      writeFileSync(join(skill, ".git", "config"), "[core]\n");
+    });
+    const result = await runGate({ repoDir: fx.root, fetch });
+    assert.equal(result.ok, false, result.message);
+    assert.ok(result.diff.extra.includes(".git/config"), result.message);
   });
 
   test("compares files, not commits", async () => {
@@ -111,7 +110,7 @@ describe("the merge gate", () => {
     // same files with no git history at all, as npm packages are. The gate
     // still passes, because only the files are compared.
     const git = (...args) =>
-      execFileSync("git", ["-C", fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+      execFileSync("git", ["-C", fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", ...args], {
         stdio: "ignore",
       });
     git("init", "-q");

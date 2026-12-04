@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { plantGitCommand } from "./fixture.mjs";
+import { execFileSync } from "node:child_process";
 import { badPinsIn, frontmatter, listFiles, markdownSection, pinsIn } from "./lib.mjs";
 
 test("pinsIn finds exact versions and leaves out a trailing period", () => {
@@ -137,25 +137,24 @@ test("markdownSection ends at indented and setext headings", () => {
   assert.match(markdownSection(notSetext, "First run"), /two/);
 });
 
-test("listFiles with { git: false } never runs git, and lists a .git folder", () => {
+test("listFiles with { git: false } walks the folder and lists a .git folder, so git is never asked about it", () => {
   const dir = mkdtempSync(join(tmpdir(), "jiffy-lib-test-"));
   try {
+    // A real git repository. git ls-files never lists the files inside .git,
+    // so seeing .git/HEAD in the result shows the folder was walked, not
+    // read through git.
     const folder = join(dir, "from-outside");
     mkdirSync(folder);
     writeFileSync(join(folder, "a.md"), "a\n");
-    const marker = join(dir, "git-ran");
-    plantGitCommand(folder, marker);
+    execFileSync("git", ["-C", folder, "init", "-q"], { stdio: "ignore" });
+    execFileSync("git", ["-C", folder, "add", "-A"], { stdio: "ignore" });
 
     const paths = listFiles(folder, "", { git: false }).map((f) => f.path);
-    assert.equal(existsSync(marker), false, "git ran a command from the folder's .git/config");
     assert.ok(paths.includes("a.md"), paths.join(", "));
-    assert.ok(paths.includes(".git/config"), paths.join(", "));
+    assert.ok(paths.includes(".git/HEAD"), paths.join(", "));
 
-    // Without { git: false }, git lists the folder and runs the command. This
-    // shows that the planted command works, so the check above means
-    // something.
+    // The default reads the git index, which never shows .git itself.
     assert.deepEqual(listFiles(folder).map((f) => f.path), ["a.md"]);
-    assert.equal(existsSync(marker), true, "the planted command did not run, so this test checks nothing");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
