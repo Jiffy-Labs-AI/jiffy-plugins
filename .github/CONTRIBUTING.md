@@ -4,9 +4,9 @@ These notes are for the maintainers of this repository.
 
 ## Where the skill is edited
 
-jiffy-cli is the skill's source of truth. Edit the skill there, and never edit `skills/jiffy-scanner/` here. This repository copies that folder from a published CLI release on npm (JIF-1562). See "Syncing the skill from a CLI release" below.
+jiffy-cli is the skill's source of truth. Edit the skill there, and never edit `skills/jiffy-scanner/` here. This repository copies that folder from a published CLI release on npm. See "Syncing the skill from a CLI release" below.
 
-Every CLI release from 1.2.1 on bundles the skill. From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
+Every CLI release from 1.2.1 on bundles the skill. From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. The CLI does not check the plugin's copy in Cursor, Gemini CLI or Antigravity yet. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
 
 ## One version everywhere
 
@@ -48,7 +48,7 @@ Then:
 
 ## Pull requests
 
-`main` changes only through pull requests, and pull requests are squash-merged. Titles use the form `type(scope): imperative summary [JIF-123]`.
+`main` changes only through pull requests, and pull requests are squash-merged. Titles use the form `type(scope): imperative summary`, followed by the ticket key in square brackets when there is one.
 
 ## What the plugin may ship
 
@@ -83,7 +83,7 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
 
-`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm (JIF-1599). Until then it fails on every pull request without blocking the merge.
+`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm. Until then it fails on every pull request without blocking the merge.
 
 Run the same checks on your own computer, from the repository root:
 
