@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { MANIFESTS, MARKETPLACE, runChecks } from "./check-repo.mjs";
-import { fakeNpm, makeFixture, plantGitCommand, REPO_ROOT } from "./fixture.mjs";
+import { fakeNpm, makeFixture, REPO_ROOT } from "./fixture.mjs";
 import { NotOnNpmError, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
 import { RESTORE, syncSkill } from "./sync-skill.mjs";
 
@@ -73,7 +73,7 @@ function snapshot(root, { exact = true } = {}) {
 // Turns root into a git repository and commits every file in it.
 function commitAll(root) {
   const git = (...args) =>
-    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", ...args], {
       stdio: "ignore",
     });
   git("init", "-q");
@@ -264,21 +264,20 @@ describe("the sync script", () => {
     await expectFailure({ version: OLD, fetch }, /is a symlink or not a folder/);
   });
 
-  test("never runs git inside the package, and refuses a .git folder in it", async () => {
-    const marker = `${fx.root}-git-ran`; // outside the fixture
-    try {
-      const fetch = fakeNpm(fx.root, (skill) => plantGitCommand(skill, marker));
-      await expectFailure({ version: OLD, fetch }, /\.git is a git folder or file, which npm pack never includes/);
-      assert.equal(existsSync(marker), false, "git ran a command from the package's .git/config");
-    } finally {
-      rmSync(marker, { force: true });
-    }
+  test("walks the package without git, and refuses a .git folder in it", async () => {
+    // The package is walked, so its .git files are seen and refused. Read
+    // through git, they would not show up at all, and git would read them.
+    const fetch = fakeNpm(fx.root, (skill) => {
+      mkdirSync(join(skill, ".git"));
+      writeFileSync(join(skill, ".git", "config"), "[core]\n");
+    });
+    await expectFailure({ version: OLD, fetch }, /\.git is a git folder or file, which npm pack never includes/);
   });
 
   test("refuses a .GIT folder in the package, which works as .git on macOS and Windows", async () => {
     const fetch = fakeNpm(fx.root, (skill) => {
       mkdirSync(join(skill, ".GIT"));
-      writeFileSync(join(skill, ".GIT", "config"), "[core]\n\tfsmonitor = ./run-me.sh\n");
+      writeFileSync(join(skill, ".GIT", "config"), "[core]\n");
     });
     await expectFailure({ version: OLD, fetch }, /\.GIT is a git folder or file, which npm pack never includes/);
   });

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { compareDirs, fetchPackage, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { fakeNpm, makeFixture, plantGitCommand } from "./fixture.mjs";
+import { fakeNpm, makeFixture } from "./fixture.mjs";
 
 const run = promisify(execFile);
 
