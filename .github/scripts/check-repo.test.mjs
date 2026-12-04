@@ -189,6 +189,22 @@ describe("with a copy of the repository", () => {
     fx.edit(SKILL_MD, (s) => s.replace(/^name:.*$/m, 'name: ""'));
     expectOnly(fx.root, "skill", /"name" is missing or empty/);
   });
+  test("SKILL.md without the minimum CLI version fails", () => {
+    fx.edit(SKILL_MD, (s) => s.replace(/This skill needs `jiffy` \S+ or newer\./, ""));
+    expectOnly(fx.root, "skill", /found it 0 times/);
+  });
+  test("SKILL.md that names the minimum CLI version twice fails", () => {
+    fx.edit(SKILL_MD, (s) => `${s}\nThis skill needs \`jiffy\` 1.0.0 or newer.\n`);
+    expectOnly(fx.root, "skill", /found it 2 times/);
+  });
+  test("SKILL.md whose minimum CLI version is not a plain x.y.z fails", () => {
+    fx.edit(SKILL_MD, (s) => s.replace(/This skill needs `jiffy` \S+ or newer\./, "This skill needs `jiffy` latest or newer."));
+    expectOnly(fx.root, "skill", /not a plain x\.y\.z/);
+  });
+  test("SKILL.md that needs a CLI newer than the skill itself fails", () => {
+    fx.edit(SKILL_MD, (s) => s.replace(/This skill needs `jiffy` \S+ or newer\./, "This skill needs `jiffy` 99.0.0 or newer."));
+    expectOnly(fx.root, "skill", /newer than the skill's own version/);
+  });
 
   // Cursor
   test("a Cursor manifest with an unknown field fails", () => {

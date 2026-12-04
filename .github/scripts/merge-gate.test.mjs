@@ -11,27 +11,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { compareDirs, fetchPackage, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { makeFixture } from "./fixture.mjs";
+import { fakeNpm, makeFixture } from "./fixture.mjs";
 
 const run = promisify(execFile);
-
-// Returns a fetch function that copies the fixture's skill into a fake
-// unpacked package, then lets `change` edit that package's skill folder.
-function fakeNpm(repoDir, change = () => {}) {
-  const calls = [];
-  const fetch = async (version, workDir) => {
-    calls.push(version);
-    const pkg = join(workDir, "package");
-    const skill = join(pkg, SKILL_DIR);
-    mkdirSync(skill, { recursive: true });
-    cpSync(join(repoDir, SKILL_DIR), skill, { recursive: true });
-    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "@jiffylabs/jiffy-cli", version }));
-    change(skill, pkg);
-    return pkg;
-  };
-  fetch.calls = calls;
-  return fetch;
-}
 
 describe("the merge gate", () => {
   let fx;
@@ -106,9 +88,10 @@ describe("the merge gate", () => {
   });
 
   test("compares files, not commits", async () => {
-    // The repository gets a commit of its own. The package is built from the
-    // same files with no git history at all, as npm packages are. The gate
-    // still passes, because only the files are compared.
+    // The repository gets a commit of its own, and the package is built from
+    // the same files with no git history at all, as npm packages are. The
+    // gate still passes, because it compares only the files with the npm
+    // package and never looks at a commit in either repository.
     const git = (...args) =>
       execFileSync("git", ["-C", fx.root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", ...args], {
         stdio: "ignore",
@@ -120,6 +103,12 @@ describe("the merge gate", () => {
     assert.equal(result.ok, true, result.message);
   });
 });
+
+// The message for a version that is not on npm. It says to re-run the check
+// once a release that is about to be published is out, and otherwise to
+// edit the skill in jiffy-cli and sync it.
+const NOT_ON_NPM =
+  /is not on npm\. If that release is about to be published, re-run this check once it is on npm\. Otherwise, edit the skill in jiffy-cli, not here, .*sync-skill\.mjs <version>/;
 
 // npm's real output for a version that does not exist, captured from npm 12.
 // npm 10 prints the same "code" lines.
@@ -195,13 +184,13 @@ describe("fetchPackage with npm's real output", () => {
   test("a version that is not on npm (ETARGET) fails as not on npm", async () => {
     const result = await gate(fakeNpmExec({ fail: NPM_ETARGET }));
     assert.equal(result.ok, false);
-    assert.match(result.message, /is not on npm\. Publish the CLI release/);
+    assert.match(result.message, NOT_ON_NPM);
   });
 
   test("a package that is not on npm (E404) fails as not on npm", async () => {
     const result = await gate(fakeNpmExec({ fail: NPM_E404 }));
     assert.equal(result.ok, false);
-    assert.match(result.message, /is not on npm\. Publish the CLI release/);
+    assert.match(result.message, NOT_ON_NPM);
   });
 
   test("any other npm failure is reported as a failed download", async () => {

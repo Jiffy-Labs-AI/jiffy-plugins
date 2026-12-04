@@ -4,15 +4,13 @@ These notes are for the maintainers of this repository.
 
 ## Where the skill is edited
 
-This repository is the skill's source of truth. Edit `skills/jiffy-scanner/` here, not in jiffy-cli.
+jiffy-cli is the skill's source of truth. Edit the skill there, and never edit `skills/jiffy-scanner/` here. This repository copies that folder from a published CLI release on npm. See "Syncing the skill from a CLI release" below.
 
-jiffy-cli bundles a copy of this folder, pinned to a commit in this repository (JIF-1562). From CLI 1.2.1 (JIF-1557), `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. Cursor follows in JIF-1593, and Gemini CLI and Antigravity in JIF-1598. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
-
-The skill was last synced from jiffy-cli `main` at commit 6c5bc1d. Until JIF-1562 lands, jiffy-cli still has its own copy. If someone changes the skill there, bring the change here too, so it is not lost when jiffy-cli starts building from this repository.
+Every CLI release from 1.2.1 on bundles the skill. From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. The CLI does not check the plugin's copy in Cursor, Gemini CLI or Antigravity yet. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
 
 ## One version everywhere
 
-Every manifest and the skill use the same version. It is the version of the `jiffy` CLI release that bundles the skill. When the version changes, change all of these in the same pull request:
+Every manifest and the skill use the same version. It is the skill's `metadata.version`, which jiffy-cli sets to the version of the CLI release that first bundles the skill. A later CLI release may bundle the same skill unchanged, so this version can be lower than the newest CLI release. The sync script sets the version in all of these places, and `repo-checks` checks that they agree:
 
 - `.claude-plugin/plugin.json`: `version`
 - `.claude-plugin/marketplace.json`: the `version` of the `jiffy` entry
@@ -22,9 +20,35 @@ Every manifest and the skill use the same version. It is the version of the `jif
 - `skills/jiffy-scanner/SKILL.md`: `metadata.version`, and the two `@jiffylabs/jiffy-cli@<version>` install pins
 - `README.md`: the two `@jiffylabs/jiffy-cli@<version>` install commands under "First run"
 
+## Syncing the skill from a CLI release
+
+After a CLI release is published to npm, copy its skill here from the repository root:
+
+```sh
+node .github/scripts/sync-skill.mjs <version>
+```
+
+`<version>` must be an exact CLI version that is on npm. The script refuses a tag such as `latest` or a range before it downloads anything. It also refuses to run when a path it writes, or a folder above one, is a symlink. It downloads the package from the public npm registry with `npm pack`, which never runs install scripts. It never runs anything from the package and never runs git inside it. It checks the package's `skills/jiffy-scanner/` folder:
+
+- `SKILL.md` exists, and no file is a symlink, has a CR byte or is part of a `.git` folder in any letter case.
+- `metadata.version` is an exact version.
+- `SKILL.md` has exactly two install pins, and every pin in the skill is at that version. No pin is a tag or a range.
+
+It also works out the new manifests and README before it writes anything. If any check fails, it changes nothing.
+
+It compares the skill folder the way the merge gate does, from the files that git tracks, so a file that git ignores, such as `.DS_Store`, is not a change. If the folders differ, it replaces `skills/jiffy-scanner/` with the package's folder, so a file that the release no longer has is removed, and it lists every file it removes. It sets the skill's `metadata.version` in every manifest and in every install pin in the README, and changes nothing else in those files. If everything already matches, it says so and writes nothing. If a write fails halfway, it prints a command that restores only the files it writes.
+
+The script runs on macOS and Linux only, like `merge-gate.mjs`. Both run `npm` with Node's `execFile`, which cannot start `npm.cmd` on Windows.
+
+Then:
+
+1. `git add -A skills/jiffy-scanner`. The merge gate and `check-repo.mjs` list this repository's files from the git index, so they see a new file only after `git add`.
+2. Run the checks (see "Checks" below), including `node .github/scripts/merge-gate.mjs`.
+3. Open a pull request titled `chore(skill): sync jiffy-scanner from CLI <version>`.
+
 ## Pull requests
 
-`main` changes only through pull requests, and pull requests are squash-merged. Titles use the form `type(scope): imperative summary [JIF-123]`.
+`main` changes only through pull requests, and pull requests are squash-merged. Titles use the form `type(scope): imperative summary`, followed by the ticket key in square brackets when there is one.
 
 ## What the plugin may ship
 
@@ -54,12 +78,12 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 `ci.yml` runs four checks. The `main` ruleset should require all four, and a maintainer adds each one to the ruleset in the repository settings. A check blocks a merge only after it is added there. The four checks are:
 
-- `repo-checks` runs `check-repo.mjs` and the tests. It checks that the five manifests are valid JSON, that the plugin is named `jiffy` in the four plugin manifests and in the marketplace's plugin entry, that the marketplace itself is named `jiffy-labs`, that the version is the same in every place listed above, that SKILL.md has a `name` and a `description`, the Cursor and Antigravity manifests' fields, the allow-lists of files and manifest keys (see "What the plugin may ship"), and the size limits. It also checks every other `@jiffylabs/jiffy-cli@<version>` pin in the repository. It refuses a tag or a range, such as `@latest`, in place of a version, and an install command with no version at all.
+- `repo-checks` runs `check-repo.mjs` and the tests. It checks that the five manifests are valid JSON, that the plugin is named `jiffy` in the four plugin manifests and in the marketplace's plugin entry, that the marketplace itself is named `jiffy-labs`, that the version is the same in every place listed above, that SKILL.md has a `name` and a `description`, that SKILL.md names the lowest CLI version it needs once ("This skill needs `jiffy` <version> or newer."), no newer than the skill's own version, the Cursor and Antigravity manifests' fields, the allow-lists of files and manifest keys (see "What the plugin may ship"), and the size limits. It also checks every other `@jiffylabs/jiffy-cli@<version>` pin in the repository. It refuses a tag or a range, such as `@latest`, in place of a version, and an install command with no version at all.
 - `claude-validate`, `gemini-validate` and `antigravity-validate` run each tool's own validator. `agy plugin validate` runs without `--strict`, because Antigravity always warns that it never loads `GEMINI.md`. That file is for Gemini CLI, so the warning is expected. If Google removes the pinned Antigravity build, `antigravity-validate` passes with a warning and the schema check in `repo-checks` covers for it until someone updates the build (see "Bumping a validator").
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
 
-`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files, never commits: pull requests are squash-merged, so the commit that jiffy-cli pinned never lands on `main`, but the files are the same. The check becomes required once CLI 1.2.1 is on npm (JIF-1599). Until then it fails on every pull request without blocking the merge.
+`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm. Until then it fails on every pull request without blocking the merge.
 
 Run the same checks on your own computer, from the repository root:
 
@@ -69,15 +93,14 @@ node --test .github/scripts/*.test.mjs
 node .github/scripts/merge-gate.mjs
 ```
 
-`check-repo.mjs` reads the files that git tracks, so `git add` a new file before you run it.
+`check-repo.mjs` and `merge-gate.mjs` read the files that git tracks, so `git add` a new file before you run them.
 
 ### The release order for a skill change
 
-1. Open a pull request here.
-2. jiffy-cli pins a commit from that pull request's branch (JIF-1562).
-3. The CLI release is published to npm.
-4. Re-run the `merge-gate` check on the pull request. A failed result does not update by itself after the release is published.
-5. Squash-merge the pull request.
+1. Change the skill in jiffy-cli. A skill that differs from the npm release at its `metadata.version` needs the next unreleased version, set the same in `metadata.version`, both install pins and jiffy-cli's `package.json`.
+2. Publish that CLI release to npm.
+3. Here, run `node .github/scripts/sync-skill.mjs <version>` with that release's version, and open a pull request (see "Syncing the skill from a CLI release").
+4. When every check passes, including `merge-gate`, squash-merge the pull request.
 
 ### Bumping a validator
 

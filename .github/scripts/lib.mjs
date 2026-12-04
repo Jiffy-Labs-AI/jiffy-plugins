@@ -1,4 +1,4 @@
-// Shared helpers for check-repo.mjs and merge-gate.mjs (JIF-1561).
+// Shared helpers for check-repo.mjs, merge-gate.mjs and sync-skill.mjs.
 // Plain Node with no dependencies. These files ship to users with the plugin,
 // so keep them small and easy to read.
 
@@ -13,7 +13,7 @@ import { join, relative, sep } from "node:path";
 const PIN_TOKEN_RE = /@jiffylabs\/jiffy-cli@(?:(["'])([^"'\s]+)\1|([^\s`'")\]]*))/g;
 
 // An exact version: x.y.z with an optional pre-release part.
-const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+export const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 // An install or run command that names the CLI with no version at all, such
 // as `npm install -g @jiffylabs/jiffy-cli` or `npx @jiffylabs/jiffy-cli`.

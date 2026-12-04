@@ -1,7 +1,9 @@
 # Check out every text file with LF line endings, on every system.
 #
-# jiffy-cli compares an installed copy of the skill with the copy it bundles
-# byte for byte. Without this, git on Windows can write CRLF line endings, so
-# an unchanged skill would look modified. The merge gate compares the same
-# way, so it would report every file as different.
+# The skill here must equal the skill in the CLI release on npm byte for
+# byte, on every system, and the merge gate compares the two byte for byte.
+# The npm package uses LF line endings. Without this, git on Windows can
+# check the skill out with CRLF line endings, and the merge gate would then
+# report every file as different. (jiffy-cli is not the reason: it treats
+# CRLF and LF line endings as the same when it compares an installed skill.)
 * text=auto eol=lf
