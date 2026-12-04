@@ -4,7 +4,34 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { badPinsIn, frontmatter, listFiles, markdownSection, pinsIn } from "./lib.mjs";
+import { badPinsIn, compareVersions, frontmatter, listFiles, markdownSection, pinsIn } from "./lib.mjs";
+
+test("compareVersions orders versions the way semver does", () => {
+  // Each version is older than the one after it.
+  const ordered = [
+    "0.9.9",
+    "1.0.0-alpha",
+    "1.0.0-alpha.1",
+    "1.0.0-alpha.beta",
+    "1.0.0-beta",
+    "1.0.0-beta.2",
+    "1.0.0-beta.11",
+    "1.0.0-rc.1",
+    "1.0.0",
+    "1.0.1",
+    "1.2.9",
+    "1.2.10",
+    "1.10.0",
+    "2.0.0",
+  ];
+  for (let i = 0; i < ordered.length; i++) {
+    assert.equal(compareVersions(ordered[i], ordered[i]), 0, `${ordered[i]} = ${ordered[i]}`);
+    for (let j = i + 1; j < ordered.length; j++) {
+      assert.ok(compareVersions(ordered[i], ordered[j]) < 0, `${ordered[i]} < ${ordered[j]}`);
+      assert.ok(compareVersions(ordered[j], ordered[i]) > 0, `${ordered[j]} > ${ordered[i]}`);
+    }
+  }
+});
 
 test("pinsIn finds exact versions and leaves out a trailing period", () => {
   assert.deepEqual(pinsIn("run npm i -g @jiffylabs/jiffy-cli@1.2.1."), ["1.2.1"]);

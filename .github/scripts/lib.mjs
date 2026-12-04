@@ -15,6 +15,35 @@ const PIN_TOKEN_RE = /@jiffylabs\/jiffy-cli@(?:(["'])([^"'\s]+)\1|([^\s`'")\]]*)
 // An exact version: x.y.z with an optional pre-release part.
 export const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
+// Compares two exact versions the way semver orders them. Returns a negative
+// number when a is older, 0 when they are equal, and a positive number when a
+// is newer. The x.y.z part decides first. With the same x.y.z, a pre-release
+// is older than the release, so 1.2.2-rc.1 is older than 1.2.2.
+export function compareVersions(a, b) {
+  const parse = (v) => {
+    const dash = v.indexOf("-");
+    const core = (dash === -1 ? v : v.slice(0, dash)).split(".").map(Number);
+    return { core, pre: dash === -1 ? [] : v.slice(dash + 1).split(".") };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < 3; i++) if (pa.core[i] !== pb.core[i]) return pa.core[i] - pb.core[i];
+  if (!pa.pre.length || !pb.pre.length) return pb.pre.length - pa.pre.length;
+  // Pre-release parts are compared one by one: numbers by value, numbers
+  // before words, and words by their characters. When one list runs out
+  // first, it is the older one.
+  const isNumber = (s) => /^\d+$/.test(s);
+  for (let i = 0; i < Math.min(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i];
+    const y = pb.pre[i];
+    if (x === y) continue;
+    if (isNumber(x) && isNumber(y)) return Number(x) - Number(y);
+    if (isNumber(x) !== isNumber(y)) return isNumber(x) ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return pa.pre.length - pb.pre.length;
+}
+
 // An install or run command that names the CLI with no version at all, such
 // as `npm install -g @jiffylabs/jiffy-cli` or `npx @jiffylabs/jiffy-cli`.
 // Only flags such as -g or --ignore-scripts may come between the command and

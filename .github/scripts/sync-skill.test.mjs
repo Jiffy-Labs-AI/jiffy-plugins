@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { MANIFESTS, MARKETPLACE, runChecks } from "./check-repo.mjs";
 import { fakeNpm, makeFixture, REPO_ROOT } from "./fixture.mjs";
 import { NotOnNpmError, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { RESTORE, syncSkill } from "./sync-skill.mjs";
+import { parseCommandLine, RESTORE, syncSkill } from "./sync-skill.mjs";
 
 const SKILL_MD = `${SKILL_DIR}/SKILL.md`;
 const VERSIONED = [...MANIFESTS, MARKETPLACE, "README.md"];
@@ -83,10 +83,15 @@ function commitAll(root) {
 
 describe("the sync script", () => {
   let fx;
+  let extraDirs;
   beforeEach(() => {
     fx = makeFixture("jiffy-sync-skill-test-");
+    extraDirs = [];
   });
-  afterEach(() => fx.cleanup());
+  afterEach(() => {
+    fx.cleanup();
+    for (const dir of extraDirs) rmSync(dir, { recursive: true, force: true });
+  });
 
   // Runs a sync that must fail, and checks that it changed nothing.
   async function expectFailure(args, pattern) {
@@ -143,6 +148,66 @@ describe("the sync script", () => {
     const gate = await runGate({ repoDir: fx.root, fetch });
     assert.equal(gate.ok, true, gate.message);
     assert.deepEqual(fetch.calls, [NEXT, NEXT]);
+  });
+
+  // Moves the fixture to NEXT with a real sync. Returns a release whose skill
+  // is the fixture's skill at OLD, copied before the sync, and a snapshot of
+  // the fixture from before the sync.
+  async function syncedToNext() {
+    const original = snapshot(fx.root, { exact: false });
+    const pristine = mkdtempSync(join(tmpdir(), "jiffy-sync-skill-older-"));
+    extraDirs.push(pristine);
+    cpSync(join(fx.root, SKILL_DIR), join(pristine, SKILL_DIR), { recursive: true });
+    const result = await syncSkill({ repoDir: fx.root, version: NEXT, fetch: nextRelease() });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.skillVersion, NEXT);
+    return { older: fakeNpm(pristine), original };
+  }
+
+  const escape = (s) => s.replaceAll(".", "\\.");
+
+  test("refuses a release whose skill is older than the repository's", async () => {
+    const { older } = await syncedToNext();
+    const result = await expectFailure(
+      { version: OLD, fetch: older },
+      new RegExp(`skill version ${escape(OLD)} in @jiffylabs/jiffy-cli ${escape(OLD)} is older than this repository's ${escape(NEXT)}\\. Nothing was changed`),
+    );
+    assert.match(result.message, /run again with --allow-older/);
+    assert.deepEqual(older.calls, [OLD]);
+  });
+
+  test("compares the skill's version, not the CLI version given", async () => {
+    // A newer CLI release that bundles an older skill is refused too.
+    const { older } = await syncedToNext();
+    await expectFailure({ version: "9.9.9", fetch: older }, new RegExp(`skill version ${escape(OLD)} in @jiffylabs/jiffy-cli 9\\.9\\.9 is older than`));
+  });
+
+  test("syncs an older skill with allowOlder, and says the version goes down", async () => {
+    const { older, original } = await syncedToNext();
+    const result = await syncSkill({ repoDir: fx.root, version: OLD, fetch: older, allowOlder: true });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.changed, true);
+    assert.equal(result.skillVersion, OLD);
+    assert.ok(result.message.includes(`The skill version goes down from ${NEXT} to ${OLD}, because --allow-older was given.`), result.message);
+    // Every file is back as it was before the first sync.
+    assert.deepEqual(snapshot(fx.root, { exact: false }), original);
+    for (const [check, errors] of Object.entries(runChecks(fx.root))) assert.deepEqual(errors, [], `the "${check}" check failed`);
+  });
+
+  test("allowOlder changes nothing for a newer release", async () => {
+    const result = await syncSkill({ repoDir: fx.root, version: NEXT, fetch: nextRelease(), allowOlder: true });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.skillVersion, NEXT);
+    assert.doesNotMatch(result.message, /goes down/);
+  });
+
+  test("syncs when the repository's SKILL.md has no version to compare with", async () => {
+    // For example after a sync that stopped halfway.
+    fx.remove(SKILL_MD);
+    const result = await syncSkill({ repoDir: fx.root, version: OLD, fetch: fakeNpm(REPO_ROOT) });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.changed, true);
+    assert.equal(fx.read(SKILL_MD), readFileSync(join(REPO_ROOT, SKILL_MD), "utf8"));
   });
 
   test("writes nothing when the repository already matches the release", async () => {
@@ -389,4 +454,24 @@ describe("the sync script", () => {
       assert.deepEqual(snapshot(fx.root, { exact: false }), before);
     },
   );
+});
+
+describe("the sync script's command line", () => {
+  test("reads the version, with --allow-older before or after it", () => {
+    assert.deepEqual(parseCommandLine(["1.2.3"]), { version: "1.2.3", allowOlder: false });
+    assert.deepEqual(parseCommandLine(["1.2.3", "--allow-older"]), { version: "1.2.3", allowOlder: true });
+    assert.deepEqual(parseCommandLine(["--allow-older", "1.2.3"]), { version: "1.2.3", allowOlder: true });
+    // No version is left to syncSkill, which refuses it before any download.
+    assert.deepEqual(parseCommandLine([]), { version: undefined, allowOlder: false });
+  });
+
+  test("refuses an unknown option", () => {
+    const { error } = parseCommandLine(["1.2.3", "--force"]);
+    assert.match(error, /--force/);
+    assert.match(error, /usage: node \.github\/scripts\/sync-skill\.mjs <version> \[--allow-older\]/);
+  });
+
+  test("refuses more than one version", () => {
+    assert.match(parseCommandLine(["1.2.3", "1.2.4"]).error, /give one version, not 2: 1\.2\.3 1\.2\.4/);
+  });
 });
