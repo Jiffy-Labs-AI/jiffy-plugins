@@ -1,11 +1,11 @@
-# The npm merge gate for jiffy-plugins (JIF-1561).
+# The npm merge gate for jiffy-plugins.
 #
 # It passes only when the CLI version the skill pins is on npm and that
 # package's skills/jiffy-scanner/ matches this repository file for file.
 # The skill is edited in jiffy-cli. A pull request here changes it only with
 # sync-skill.mjs, which copies it from a CLI release already on npm, so this
 # check can pass as soon as the pull request is opened. It is not a required
-# check until CLI 1.2.1 is published (JIF-1599). Until then it fails on every
+# check until CLI 1.2.1 is published. Until then it fails on every
 # pull request, so re-run it on open pull requests after that release: an
 # old failed result does not update by itself.
 

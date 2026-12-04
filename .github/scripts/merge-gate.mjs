@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The npm merge gate for jiffy-plugins (JIF-1561).
+// The npm merge gate for jiffy-plugins.
 //
 // The skill pins one CLI version (@jiffylabs/jiffy-cli@<version> in SKILL.md).
 // From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pull request checks for jiffy-plugins (JIF-1561).
+// Pull request checks for jiffy-plugins.
 //
 // Every file in this repository ships to users as the plugin, so these
 // checks guard what users get: valid manifests with only allowed keys, one

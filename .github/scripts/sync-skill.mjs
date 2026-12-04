@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Syncs the skill from a CLI release on npm (JIF-1562).
+// Syncs the skill from a CLI release on npm.
 //
 // The skill is edited only in jiffy-cli. Each @jiffylabs/jiffy-cli release on
 // npm bundles it in skills/jiffy-scanner/. This script copies that folder

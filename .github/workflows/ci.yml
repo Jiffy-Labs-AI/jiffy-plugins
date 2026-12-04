@@ -1,4 +1,4 @@
-# Pull request checks for jiffy-plugins (JIF-1561).
+# Pull request checks for jiffy-plugins.
 #
 # The job ids are the check names that the "main" ruleset should require. A
 # maintainer adds each one to the ruleset. Do not rename them, add a matrix or

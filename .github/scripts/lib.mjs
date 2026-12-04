@@ -1,5 +1,4 @@
-// Shared helpers for check-repo.mjs, merge-gate.mjs and sync-skill.mjs
-// (JIF-1561, JIF-1562).
+// Shared helpers for check-repo.mjs, merge-gate.mjs and sync-skill.mjs.
 // Plain Node with no dependencies. These files ship to users with the plugin,
 // so keep them small and easy to read.
 
