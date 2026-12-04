@@ -78,7 +78,7 @@ Read the [Jiffy privacy policy](https://jiffylabs.ai/privacy-policy) for how Jif
 
 ## Example prompts
 
-- "Is the vercel-labs/agent-skills web-design skill safe?"
+- "Is the vercel-labs/agent-skills web-design-guidelines skill safe?"
 - "Install the filesystem MCP server" (the skill scans it with Jiffy first)
 - "Audit my AI tools and fix what you find" (the audit covers Claude Code, Codex, Cursor, Claude Desktop and VS Code, not yet Gemini CLI or Antigravity)
 

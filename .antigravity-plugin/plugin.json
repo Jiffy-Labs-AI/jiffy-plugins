@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "jiffy",
   "displayName": "Jiffy",
-  "description": "Check Agent Skills, plugins and MCP servers with Jiffy before you install them, and audit what is already installed.",
+  "description": "Check Agent Skills, plugins and MCP servers with Jiffy before you install them.",
   "version": "1.2.1",
   "logo": "assets/logo.png",
   "author": {
@@ -14,7 +14,7 @@
   "license": "MIT",
   "keywords": ["security", "agent-skills", "mcp", "plugins", "supply-chain"],
   "suggestedPrompts": [
-    "Is the vercel-labs/agent-skills web-design skill safe?",
+    "Is the vercel-labs/agent-skills web-design-guidelines skill safe?",
     "Install the filesystem MCP server",
     "Is the GitHub MCP server safe to install?"
   ]
