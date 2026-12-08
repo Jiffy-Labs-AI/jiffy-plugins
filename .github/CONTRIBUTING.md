@@ -6,7 +6,7 @@ These notes are for the maintainers of this repository.
 
 jiffy-cli is the skill's source of truth. Edit the skill there, and never edit `skills/jiffy-scanner/` here. This repository copies that folder from a published CLI release on npm. See "Syncing the skill from a CLI release" below.
 
-Every CLI release from 1.2.1 on bundles the skill. From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. The CLI does not check the plugin's copy in Cursor, Gemini CLI or Antigravity yet. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
+Every CLI release from 1.2.1 on bundles the skill. From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between the Claude Code plugin's skill and the CLI's copy at the same version as a modified skill: setup turns the plugin off and the audit blocks it. The audit also blocks a changed copy in the Gemini CLI extension and the Antigravity plugin. The CLI does not check the plugin's copy in Cursor yet. So the copy that a CLI release bundles must match this folder file for file, with nothing left out. The `merge-gate` check (see "Checks" below) checks this before a skill change merges.
 
 ## One version everywhere
 
