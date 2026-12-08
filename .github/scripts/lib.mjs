@@ -22,12 +22,20 @@ export const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-
 export function compareVersions(a, b) {
   const parse = (v) => {
     const dash = v.indexOf("-");
-    const core = (dash === -1 ? v : v.slice(0, dash)).split(".").map(Number);
-    return { core, pre: dash === -1 ? [] : v.slice(dash + 1).split(".") };
+    return { core: (dash === -1 ? v : v.slice(0, dash)).split("."), pre: dash === -1 ? [] : v.slice(dash + 1).split(".") };
+  };
+  // Numbers are compared as BigInt, so a number of any length stays exact,
+  // and 01 equals 1. Equal numbers go on to the next part.
+  const byValue = (x, y) => {
+    const d = BigInt(x) - BigInt(y);
+    return d < 0n ? -1 : d > 0n ? 1 : 0;
   };
   const pa = parse(a);
   const pb = parse(b);
-  for (let i = 0; i < 3; i++) if (pa.core[i] !== pb.core[i]) return pa.core[i] - pb.core[i];
+  for (let i = 0; i < 3; i++) {
+    const d = byValue(pa.core[i], pb.core[i]);
+    if (d !== 0) return d;
+  }
   if (!pa.pre.length || !pb.pre.length) return pb.pre.length - pa.pre.length;
   // Pre-release parts are compared one by one: numbers by value, numbers
   // before words, and words by their characters. When one list runs out
@@ -37,7 +45,11 @@ export function compareVersions(a, b) {
     const x = pa.pre[i];
     const y = pb.pre[i];
     if (x === y) continue;
-    if (isNumber(x) && isNumber(y)) return Number(x) - Number(y);
+    if (isNumber(x) && isNumber(y)) {
+      const d = byValue(x, y);
+      if (d !== 0) return d;
+      continue;
+    }
     if (isNumber(x) !== isNumber(y)) return isNumber(x) ? -1 : 1;
     return x < y ? -1 : 1;
   }

@@ -34,7 +34,7 @@ node .github/scripts/sync-skill.mjs <version>
 - `metadata.version` is an exact version.
 - `SKILL.md` has exactly two install pins, and every pin in the skill is at that version. No pin is a tag or a range.
 
-It refuses a release whose skill `metadata.version` is older than the one in this repository, so a typo in `<version>` cannot take the skill back. The message names both versions, and nothing is changed. It compares the skill's version, not the CLI version you give, because a later CLI release can bundle an older skill. To go back to an older skill on purpose, add `--allow-older`:
+It refuses a release whose skill `metadata.version` is older than the one in this repository, so a typo in `<version>` cannot take the skill back. The message names both versions, and nothing is changed. It compares the skill's version, not the CLI version you give, because a later CLI release can bundle an older skill. If this repository's `SKILL.md` has no version, for example after a sync that stopped halfway, it uses the version in `.claude-plugin/plugin.json`. To go back to an older skill on purpose, add `--allow-older`:
 
 ```sh
 node .github/scripts/sync-skill.mjs <version> --allow-older

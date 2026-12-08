@@ -201,13 +201,30 @@ describe("the sync script", () => {
     assert.doesNotMatch(result.message, /goes down/);
   });
 
-  test("syncs when the repository's SKILL.md has no version to compare with", async () => {
-    // For example after a sync that stopped halfway.
+  test("compares with the manifest's version when SKILL.md is gone after a write that failed halfway", async () => {
+    // The skill folder is replaced before the manifests are written, so a
+    // write that fails halfway can leave no SKILL.md, while the manifests
+    // still say NEXT.
+    const { older } = await syncedToNext();
+    fx.remove(SKILL_MD);
+    await expectFailure({ version: OLD, fetch: older }, new RegExp(`skill version ${escape(OLD)} .* is older than this repository's ${escape(NEXT)}\\.`));
+  });
+
+  test("a retry of the same release still syncs when SKILL.md is gone", async () => {
     fx.remove(SKILL_MD);
     const result = await syncSkill({ repoDir: fx.root, version: OLD, fetch: fakeNpm(REPO_ROOT) });
     assert.equal(result.ok, true, result.message);
     assert.equal(result.changed, true);
     assert.equal(fx.read(SKILL_MD), readFileSync(join(REPO_ROOT, SKILL_MD), "utf8"));
+  });
+
+  test("syncs when neither SKILL.md nor the manifest has a version to compare with", async () => {
+    const { older } = await syncedToNext();
+    fx.remove(SKILL_MD);
+    fx.edit(".claude-plugin/plugin.json", (s) => s.replace(`"version": "${NEXT}"`, '"version": "unknown"'));
+    const result = await syncSkill({ repoDir: fx.root, version: OLD, fetch: older });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.skillVersion, OLD);
   });
 
   test("writes nothing when the repository already matches the release", async () => {

@@ -28,7 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { MANIFESTS, MARKETPLACE } from "./check-repo.mjs";
-import { badPinsIn, compareVersions, EXACT_VERSION_RE, frontmatter, listFiles, pinsIn } from "./lib.mjs";
+import { badPinsIn, compareVersions, EXACT_VERSION_RE, frontmatter, listFiles, pinsIn, readJson } from "./lib.mjs";
 import { compareDirs, fetchPackage, NotOnNpmError, PACKAGE, SKILL_DIR } from "./merge-gate.mjs";
 
 // The paths this script writes, relative to the repository root.
@@ -91,13 +91,24 @@ function skillVersion(text) {
   return meta.version;
 }
 
-// The exact metadata.version of the skill in repoDir, or undefined when it
-// cannot be read. Then there is no version to protect, and a sync that
-// stopped halfway can still run again. check-repo.mjs reports the problem.
+// The manifest the guard falls back on when SKILL.md gives no version.
+const FALLBACK_MANIFEST = ".claude-plugin/plugin.json";
+
+// The skill version of repoDir: SKILL.md's metadata.version, or, when that
+// cannot be read, the "version" in FALLBACK_MANIFEST. A write that fails
+// halfway can leave the skill folder without SKILL.md, but the manifests are
+// written last, so they still hold the version from before. Returns undefined
+// when neither is an exact version. Then there is nothing to protect.
 function repoSkillVersion(repoDir) {
+  const exact = (v) => (typeof v === "string" && EXACT_VERSION_RE.test(v) ? v : undefined);
   try {
-    const version = skillVersion(readFileSync(join(repoDir, SKILL_DIR, "SKILL.md"), "utf8"));
-    return typeof version === "string" && EXACT_VERSION_RE.test(version) ? version : undefined;
+    const version = exact(skillVersion(readFileSync(join(repoDir, SKILL_DIR, "SKILL.md"), "utf8")));
+    if (version !== undefined) return version;
+  } catch {
+    // Fall back on the manifest.
+  }
+  try {
+    return exact(readJson(join(repoDir, FALLBACK_MANIFEST)).version);
   } catch {
     return undefined;
   }

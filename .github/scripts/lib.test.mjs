@@ -33,6 +33,20 @@ test("compareVersions orders versions the way semver does", () => {
   }
 });
 
+test("compareVersions goes on to the next part when two numbers are equal in value", () => {
+  // 01 and 1 are the same number, so the parts after them decide.
+  assert.equal(compareVersions("1.0.0-01", "1.0.0-1"), 0);
+  assert.ok(compareVersions("1.0.0-01.5", "1.0.0-1.2") > 0);
+  assert.ok(compareVersions("1.0.0-1.2", "1.0.0-01.5") < 0);
+  assert.ok(compareVersions("01.2.3", "1.2.4") < 0);
+});
+
+test("compareVersions keeps numbers past 2^53 exact", () => {
+  assert.ok(compareVersions("1.0.0-99999999999999999.1", "1.0.0-99999999999999998.2") > 0);
+  assert.ok(compareVersions("1.0.99999999999999999", "1.0.99999999999999998") > 0);
+  assert.ok(compareVersions("99999999999999998.0.0", "99999999999999999.0.0") < 0);
+});
+
 test("pinsIn finds exact versions and leaves out a trailing period", () => {
   assert.deepEqual(pinsIn("run npm i -g @jiffylabs/jiffy-cli@1.2.1."), ["1.2.1"]);
   assert.deepEqual(pinsIn("`@jiffylabs/jiffy-cli@1.2.1` and @jiffylabs/jiffy-cli@2.0.0-rc.1)"), ["1.2.1", "2.0.0-rc.1"]);
