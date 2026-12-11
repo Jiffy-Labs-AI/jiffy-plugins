@@ -7,9 +7,12 @@
 // metadata.version in every manifest and in the README's install commands.
 // The merge gate then compares the result with the same release on npm.
 //
-// Run from the repository root: node .github/scripts/sync-skill.mjs <version>
+// Run from the repository root:
+//   node .github/scripts/sync-skill.mjs <version> [--allow-older]
 // The version must be exact, such as 1.2.1: a tag such as `latest` or a
-// range is refused before anything is downloaded. It downloads the package
+// range is refused before anything is downloaded. A release whose skill is
+// older than the one in this repository is refused, so a typo cannot take the
+// skill back by mistake. --allow-older syncs it anyway. It downloads the package
 // with `npm pack` (install scripts are never run) into a temporary folder
 // that is deleted afterwards. Nothing from the package is run, and git is
 // never run inside it. It checks everything and works out every change
@@ -23,8 +26,9 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { MANIFESTS, MARKETPLACE } from "./check-repo.mjs";
-import { badPinsIn, EXACT_VERSION_RE, frontmatter, listFiles, pinsIn } from "./lib.mjs";
+import { badPinsIn, compareVersions, EXACT_VERSION_RE, frontmatter, listFiles, pinsIn, readJson } from "./lib.mjs";
 import { compareDirs, fetchPackage, NotOnNpmError, PACKAGE, SKILL_DIR } from "./merge-gate.mjs";
 
 // The paths this script writes, relative to the repository root.
@@ -85,6 +89,29 @@ function skillVersion(text) {
   const fm = frontmatter(text);
   const meta = fm.metadata !== null && typeof fm.metadata === "object" ? fm.metadata : {};
   return meta.version;
+}
+
+// The manifest the guard falls back on when SKILL.md gives no version.
+const FALLBACK_MANIFEST = ".claude-plugin/plugin.json";
+
+// The skill version of repoDir: SKILL.md's metadata.version, or, when that
+// cannot be read, the "version" in FALLBACK_MANIFEST. A write that fails
+// halfway can leave the skill folder without SKILL.md, but the manifests are
+// written last, so they still hold the version from before. Returns undefined
+// when neither is an exact version. Then there is nothing to protect.
+function repoSkillVersion(repoDir) {
+  const exact = (v) => (typeof v === "string" && EXACT_VERSION_RE.test(v) ? v : undefined);
+  try {
+    const version = exact(skillVersion(readFileSync(join(repoDir, SKILL_DIR, "SKILL.md"), "utf8")));
+    if (version !== undefined) return version;
+  } catch {
+    // Fall back on the manifest.
+  }
+  try {
+    return exact(readJson(join(repoDir, FALLBACK_MANIFEST)).version);
+  } catch {
+    return undefined;
+  }
 }
 
 // Checks the package's skill folder. Returns { files, version, problems }.
@@ -189,10 +216,11 @@ function planVersionChanges(repoDir, newVersion) {
   return { writes, problems };
 }
 
-// Copies the skill from <PACKAGE>@<version> on npm into repoDir. `fetch` is
-// replaceable so the tests need no network.
+// Copies the skill from <PACKAGE>@<version> on npm into repoDir. It refuses a
+// release whose skill is older than repoDir's, unless allowOlder is true.
+// `fetch` is replaceable so the tests need no network.
 // Returns { ok, version, skillVersion, changed, diff, message }.
-export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
+export async function syncSkill({ repoDir, version, fetch = fetchPackage, allowOlder = false }) {
   // a. Refuse a tag or a range before anything is downloaded.
   if (typeof version !== "string" || !EXACT_VERSION_RE.test(version)) {
     return {
@@ -244,7 +272,19 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       };
     }
 
-    // d. Work out every change before writing anything. The repository's
+    // d. Refuse an older skill. The skill's own version is compared, not the
+    // CLI version given, because a later CLI release can bundle an older skill.
+    const repoVersion = repoSkillVersion(repoDir);
+    const older = repoVersion !== undefined && compareVersions(pkg.version, repoVersion) < 0;
+    if (older && !allowOlder) {
+      return {
+        ok: false,
+        version,
+        message: `skill version ${pkg.version} in ${PACKAGE} ${version} is older than this repository's ${repoVersion}. Nothing was changed. To sync an older skill on purpose, run again with --allow-older.`,
+      };
+    }
+
+    // e. Work out every change before writing anything. The repository's
     // skill is listed the way the merge gate lists it: from the git index in
     // a git checkout, so a file that git ignores, such as .DS_Store, is not a
     // change.
@@ -266,7 +306,7 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       };
     }
 
-    // e. Nothing to do.
+    // f. Nothing to do.
     if (!skillChanged && plan.writes.length === 0) {
       return {
         ok: true,
@@ -278,7 +318,7 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       };
     }
 
-    // f. Write. The skill folder is replaced as a whole, so a file that the
+    // g. Write. The skill folder is replaced as a whole, so a file that the
     // release no longer has is removed.
     try {
       if (skillChanged) {
@@ -302,13 +342,14 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
       };
     }
 
-    // g. Say what changed and what to do next.
+    // h. Say what changed and what to do next.
     const lines = [
       ...diff.different.map((p) => `    updated: ${SKILL_DIR}/${p}`),
       ...diff.extra.map((p) => `    added:   ${SKILL_DIR}/${p}`),
       ...diff.missing.map((p) => `    removed: ${SKILL_DIR}/${p}`),
       ...(skillChanged ? untracked.map((p) => `    removed: ${SKILL_DIR}/${p} (git did not track it)`) : []),
       ...plan.writes.map((w) => `    version: ${w.path} now says ${pkg.version}`),
+      ...(older ? [`    The skill version goes down from ${repoVersion} to ${pkg.version}, because --allow-older was given.`] : []),
     ];
     const next = [
       `    1. git add -A ${SKILL_DIR}`,
@@ -330,8 +371,31 @@ export async function syncSkill({ repoDir, version, fetch = fetchPackage }) {
   }
 }
 
+const USAGE = "usage: node .github/scripts/sync-skill.mjs <version> [--allow-older]";
+
+// Reads the command line. Returns { version, allowOlder }, or { error } when
+// it has an unknown option or more than one version.
+export function parseCommandLine(argv) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { "allow-older": { type: "boolean" } } });
+  } catch (err) {
+    // Node's message ends with a tip about "--" that does not apply here.
+    return { error: `${err.message.replace(/\. To specify a positional argument.*$/s, ".")}\n${USAGE}` };
+  }
+  if (parsed.positionals.length > 1) {
+    return { error: `give one version, not ${parsed.positionals.length}: ${parsed.positionals.join(" ")}\n${USAGE}` };
+  }
+  return { version: parsed.positionals[0], allowOlder: parsed.values["allow-older"] === true };
+}
+
 async function main() {
-  const result = await syncSkill({ repoDir: resolve("."), version: process.argv[2] });
+  const args = parseCommandLine(process.argv.slice(2));
+  if (args.error) {
+    console.log(`FAIL  ${args.error}`);
+    process.exit(1);
+  }
+  const result = await syncSkill({ repoDir: resolve("."), version: args.version, allowOlder: args.allowOlder });
   console.log(result.ok ? `ok    ${result.message}` : `FAIL  ${result.message}`);
   process.exit(result.ok ? 0 : 1);
 }
