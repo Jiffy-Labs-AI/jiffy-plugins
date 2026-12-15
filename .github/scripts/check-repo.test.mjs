@@ -120,6 +120,33 @@ describe("with a copy of the repository", () => {
     });
     expectAllPass(fx.root);
   });
+
+  // The listing icon in .claude-plugin/plugin.json
+  test("an icon path without the leading ./ passes", () => {
+    fx.editJson(".claude-plugin/plugin.json", (j) => {
+      j.icon = ".claude-plugin/icon.png";
+    });
+    expectAllPass(fx.root);
+  });
+  test("an icon that points to a missing file fails", () => {
+    fx.editJson(".claude-plugin/plugin.json", (j) => {
+      j.icon = "./assets/missing.png";
+    });
+    expectOnly(fx.root, "manifests", /"icon" points to \.\/assets\/missing\.png, which does not exist/);
+  });
+  test("an icon that is not an image fails", () => {
+    fx.editJson(".claude-plugin/plugin.json", (j) => {
+      j.icon = "./README.md";
+    });
+    expectOnly(fx.root, "manifests", /"icon" points to \.\/README\.md, which is not a PNG/);
+  });
+  test("an icon outside the plugin fails", () => {
+    fx.editJson(".claude-plugin/plugin.json", (j) => {
+      j.icon = "../logo.png";
+    });
+    expectOnly(fx.root, "manifests", /"icon" contains "\.\."/);
+  });
+
   test('a marketplace entry whose source is not "./" fails', () => {
     fx.editJson(MARKETPLACE, (j) => {
       j.plugins[0].source = { source: "github", repo: "someone/other-plugin" };
