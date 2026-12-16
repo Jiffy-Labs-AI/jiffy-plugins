@@ -11,7 +11,7 @@
   "repository": "https://github.com/Jiffy-Labs-AI/jiffy-plugins",
   "license": "MIT",
   "keywords": ["security", "agent-skills", "mcp", "plugins", "supply-chain"],
-  "icon": "./assets/logo.png",
+  "icon": "./.claude-plugin/icon.png",
   "privacyPolicyUrl": "https://jiffylabs.ai/privacy-policy",
   "termsOfServiceUrl": "https://jiffylabs.ai/terms-and-conditions",
   "supportUrl": "https://github.com/Jiffy-Labs-AI/jiffy-plugins/issues"

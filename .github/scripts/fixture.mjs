@@ -49,6 +49,35 @@ export function makeFixture(prefix = "jiffy-plugins-test-") {
   };
 }
 
+// Runs git in root and returns what it prints. The settings keep a
+// developer's own git setup out of the tests: a commit or tag is never
+// signed, and no hook runs.
+export function git(root, ...args) {
+  return execFileSync(
+    "git",
+    [
+      "-C", root,
+      "-c", "user.name=t", "-c", "user.email=t@example.com",
+      "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+      "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null",
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+}
+
+// Turns root into a git repository on a branch named main, and commits every
+// file in it. The branch is named here, because a plain `git init` names it
+// master on most systems. The name and email are also set in the
+// repository's own config, for git commands that a script under test runs.
+export function initRepo(root, message = "before the test") {
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "user.name", "t");
+  git(root, "config", "user.email", "t@example.com");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", message);
+}
+
 // Returns a fetch function that copies the fixture's skill into a fake
 // unpacked package, then lets `change` edit that package's skill folder.
 // It records each version it is asked for in `fetch.calls`.

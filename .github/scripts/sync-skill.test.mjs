@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { MANIFESTS, MARKETPLACE, runChecks } from "./check-repo.mjs";
-import { fakeNpm, makeFixture, REPO_ROOT } from "./fixture.mjs";
+import { fakeNpm, initRepo, makeFixture, REPO_ROOT } from "./fixture.mjs";
 import { NotOnNpmError, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
 import { parseCommandLine, RESTORE, syncSkill } from "./sync-skill.mjs";
 
@@ -71,15 +71,7 @@ function snapshot(root, { exact = true } = {}) {
 }
 
 // Turns root into a git repository and commits every file in it.
-function commitAll(root) {
-  const git = (...args) =>
-    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", ...args], {
-      stdio: "ignore",
-    });
-  git("init", "-q");
-  git("add", "-A");
-  git("commit", "-q", "-m", "before the sync");
-}
+const commitAll = (root) => initRepo(root, "before the sync");
 
 describe("the sync script", () => {
   let fx;

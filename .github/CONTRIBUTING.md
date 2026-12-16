@@ -58,11 +58,13 @@ Then:
 
 ## What the plugin may ship
 
-The Claude Code marketplace entry uses `source: "./"`, so the whole repository is the plugin and every file in it ships to users. Each tool also loads some files, folders and manifest keys on its own, such as hooks, MCP servers, commands, agents, rules, monitors, output styles and themes, and new tool releases add more. A list of names to refuse would always be one release behind, so `repo-checks` uses allow-lists instead:
+The Claude Code marketplace entry uses `source: "./"`, so the whole repository is the plugin and every file in it ships to users. Anthropic's plugin directory is the one exception: it sees the `claude-directory` branch, which has every file except `.github/` (see "Anthropic's plugin directory and the `claude-directory` branch" below). Each tool also loads some files, folders and manifest keys on its own, such as hooks, MCP servers, commands, agents, rules, monitors, output styles and themes, and new tool releases add more. A list of names to refuse would always be one release behind, so `repo-checks` uses allow-lists instead:
 
-- Every file that git tracks must be one of these files, or sit under `assets/`, `.github/` or `skills/jiffy-scanner/`: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `GEMINI.md`, `README.md`, `LICENSE`, `SECURITY.md`, `.gitattributes` and `.gitignore`. Anything else fails, including a second skill folder such as `skills/helper/`.
+- Every file that git tracks must be one of these files, or sit under `assets/`, `.github/` or `skills/jiffy-scanner/`: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/icon.png`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `GEMINI.md`, `README.md`, `LICENSE`, `SECURITY.md`, `.gitattributes` and `.gitignore`. Anything else fails, including a second skill folder such as `skills/helper/`.
 - `.claude-plugin/plugin.json`, the marketplace file (its top level and its plugin entry) and `gemini-extension.json` may use only the keys on their allow-lists. These are the keys the files use today and plain listing metadata, such as `category` and `tags` in the marketplace entry. The marketplace entry's `source` must stay `"./"`. The Cursor and Antigravity manifests may use only the fields in each tool's own schema.
 - `hooks`, `mcpServers`, `lspServers`, `commands`, `agents` and `rules` are refused in every manifest, including the Cursor and Antigravity ones, whose schemas allow some of them.
+
+`.claude-plugin/icon.png` is the only file in `.claude-plugin/` besides the manifests. It is the plugin's picture in Anthropic's directory, which looks for it there, and `icon` in `.claude-plugin/plugin.json` names it. Claude Code does not read it. Cursor and Antigravity use `assets/logo.png`, the same picture. `repo-checks` checks that `icon` names a real image inside the plugin.
 
 The allow-lists are in `check-repo.mjs`. To ship a new file, folder or manifest key, add it to the allow-list there on purpose, after you check that no tool loads anything from it on its own.
 
@@ -107,7 +109,61 @@ node .github/scripts/merge-gate.mjs
 2. Publish that CLI release to npm.
 3. Here, run `node .github/scripts/sync-skill.mjs <version>` with that release's version, and open a pull request (see "Syncing the skill from a CLI release").
 4. When every check passes, including `merge-gate`, squash-merge the pull request.
+5. Tag the pull request's merge commit with the skill's version and push the tag. Only maintainers can, through the bypass of the "release tags" ruleset. Find the merge commit with `git log --oneline origin/main`, and tag it by its hash, because another pull request may have been merged after it:
+
+   ```sh
+   git fetch origin
+   git log --oneline -5 origin/main
+   git tag vX.Y.Z <merge commit>
+   git push origin vX.Y.Z
+   ```
+
+6. Refresh the `claude-directory` branch, check the commit, and push it with the bypass of the `claude-directory` ruleset (see "Anthropic's plugin directory and the `claude-directory` branch" below):
+
+   ```sh
+   git fetch origin +claude-directory:claude-directory
+   node .github/scripts/refresh-claude-directory.mjs vX.Y.Z
+   git show --stat claude-directory
+   git push origin claude-directory
+   ```
+
+7. Anthropic's directory picks up the new commit, about every 6 hours, or within minutes once the Claude GitHub App is connected after the first publish.
+8. An Anthropic reviewer checks the new version and publishes it. Auto-publish is off, so every version waits for a reviewer.
 
 ### Bumping a validator
 
 The validator versions are set once, in the `env` block at the top of `ci.yml`. Bump one at a time, and read its release notes for new rules first. Google publishes no pinned download or checksum for the Antigravity CLI, so `AGY_VERSION`, `AGY_BUILD` and `AGY_SHA256` must change together. Download the new build once, compute its sha256 yourself and check that `agy plugin validate ./` passes before you commit.
+
+## Anthropic's plugin directory and the `claude-directory` branch
+
+Anthropic's plugin directory validates the whole branch it tracks as the plugin, and the CI tooling in `.github/` fails that validation: scripts are accepted only from Verified organizations, and host names in the scripts read as possible credential use. So the directory tracks the `claude-directory` branch instead of `main`. That branch holds the newest release's files without `.github/`, and nothing else. Every commit pushed there starts a new scan and review at Anthropic, so it moves only for a release, never for each merge to `main`.
+
+Only Anthropic's directory uses `claude-directory`. Gemini CLI, `/plugin marketplace add`, Cursor, Antigravity and skills.sh install from `main`, so the checks on `main` stay their protection.
+
+Never edit `claude-directory` by hand. Only `refresh-claude-directory.mjs` changes it. The `claude-directory` ruleset refuses deletion, force pushes and every update except from repository admins and Maintain roles, who push the refresh with its bypass. The ruleset requires no status checks: the branch has no `.github/`, so no workflow runs on it, and a required check could never pass.
+
+A change on `main` outside `.github/`, such as a README edit or a new icon, reaches the directory only with the next release tag. A tag comes only with a new skill version, because the tag must equal the version in every place that "One version everywhere" lists.
+
+### The refresh script
+
+Run it after `git fetch origin --tags` and `git fetch origin +claude-directory:claude-directory`. The second command makes the local branch equal to `origin/claude-directory`, and drops any refresh here that was never pushed, which you can make again. It fails while `claude-directory` is checked out, and so does the script.
+
+```sh
+node .github/scripts/refresh-claude-directory.mjs vX.Y.Z
+```
+
+It commits the tag's files without `.github/` on top of the local `claude-directory` branch, with the message `chore(claude-directory): sync from vX.Y.Z (<short sha>)`. The whole tree comes from the tag, so a file that the tag no longer has is removed too. If the branch already matches the tag, it says so and commits nothing. It uses only local git, never the network, and it never changes the working tree or the index. It never pushes: it prints the next steps and a command that undoes the commit before you push it.
+
+It checks everything before it commits, and refuses:
+
+- anything other than one release tag `vX.Y.Z`, such as a branch name, a range or a pre-release
+- a tag that does not exist here. It looks only at tags, so a branch with the same name is never used.
+- a tag that is not on `origin/main`, because only `main` has passed the required checks
+- a tag whose version is missing or different in any place that "One version everywhere" lists
+- a missing local `claude-directory` branch, a `claude-directory` branch that is checked out in any worktree, and a local branch that does not have every commit of `origin/claude-directory`
+
+### The drift check
+
+The `claude-directory` workflow runs every day and can be run by hand. It runs `node .github/scripts/refresh-claude-directory.mjs --check`, which fails when `origin/claude-directory` differs from the newest `vX.Y.Z` tag without `.github/`, or when that tag would be refused. It fails between pushing a new tag and pushing the refresh. It is not a required check and does not run on pull requests.
+
+GitHub turns off scheduled workflows in a public repository after 60 days without activity in it. If that happens, turn the workflow back on in the Actions tab.

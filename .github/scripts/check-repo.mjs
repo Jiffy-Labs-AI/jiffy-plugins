@@ -102,6 +102,21 @@ function tryJson(repo, path, errors) {
 
 // --- Manifests -------------------------------------------------------------
 
+const CLAUDE_MANIFEST = ".claude-plugin/plugin.json";
+
+// The "icon" in the Claude Code manifest is the plugin's picture in
+// Anthropic's plugin directory. Claude Code itself does not read it. It must
+// be a real image inside the plugin, like the Cursor and Antigravity logos.
+function checkIcon(repo, icon) {
+  const where = `${CLAUDE_MANIFEST}: "icon"`;
+  if (!isString(icon)) return [`${where} must be a string`];
+  const bad = badRelativePath(icon);
+  if (bad) return [`${where} ${bad}`];
+  if (!repo.exists(icon)) return [`${where} points to ${icon}, which does not exist`];
+  if (!isImage(join(repo.root, icon))) return [`${where} points to ${icon}, which is not a PNG, JPEG, GIF or WebP image`];
+  return [];
+}
+
 export function checkManifests(repo) {
   const errors = [];
   for (const path of MANIFESTS) {
@@ -109,6 +124,7 @@ export function checkManifests(repo) {
     if (json === undefined) continue;
     if (json?.name !== PLUGIN_NAME) errors.push(`${path}: "name" is ${JSON.stringify(json?.name)}, expected "${PLUGIN_NAME}"`);
     checkKeys(path, json, MANIFEST_KEYS[path] ?? null, errors);
+    if (path === CLAUDE_MANIFEST && isObject(json) && "icon" in json) errors.push(...checkIcon(repo, json.icon));
   }
   const market = tryJson(repo, MARKETPLACE, errors);
   if (market !== undefined) {
@@ -425,6 +441,9 @@ export function checkAntigravityManifest(repo) {
 const ALLOWED_FILES = [
   ".claude-plugin/plugin.json",
   ".claude-plugin/marketplace.json",
+  // The listing icon. Anthropic's plugin directory looks for it here, and
+  // Claude Code does not read it.
+  ".claude-plugin/icon.png",
   ".cursor-plugin/plugin.json",
   ".antigravity-plugin/plugin.json",
   "gemini-extension.json",
