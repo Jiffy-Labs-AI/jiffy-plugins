@@ -274,12 +274,111 @@ describe("with a copy of the repository", () => {
   });
 
   // Forbidden files
-  for (const path of ["hooks/hooks.json", ".mcp.json", "skills/jiffy-scanner/mcp.json", "CLAUDE.md", "AGENTS.md", "commands/scan.md"]) {
+  for (const path of ["hooks/hooks.json", "CLAUDE.md", "AGENTS.md", "commands/scan.md"]) {
     test(`adding ${path} fails`, () => {
       fx.write(path, "{}\n");
       expectOnly(fx.root, "forbidden", /must never be added/);
     });
   }
+
+  // MCP files. Exactly three may ship, all at the root. A valid copy of one
+  // of them in any other place is still refused.
+  for (const path of [
+    "assets/.mcp.json",
+    ".cursor-plugin/mcp.json",
+    "skills/jiffy-scanner/.mcp.json",
+    "skills/jiffy-scanner/mcp.json",
+    "skills/jiffy-scanner/mcp_config.json",
+  ]) {
+    test(`an MCP file in the wrong place, ${path}, fails`, () => {
+      fx.write(path, fx.read(".mcp.json"));
+      expectOnly(fx.root, "forbidden", new RegExp(`^${escapeRe(path)}: an MCP config file is allowed only at the repository root`));
+    });
+  }
+
+  const HOSTED_URL = "https://mcp.jiffylabs.ai/mcp";
+  test("each MCP file has the one entry its tool needs", () => {
+    const entry = (path) => JSON.parse(fx.read(path));
+    assert.deepEqual(entry(".mcp.json"), { mcpServers: { "jiffy-hosted": { type: "http", url: HOSTED_URL } } });
+    assert.deepEqual(entry("mcp_config.json"), { mcpServers: { "jiffy-hosted": { serverUrl: HOSTED_URL } } });
+    assert.deepEqual(entry("mcp.json"), {
+      mcpServers: { "jiffy-hosted": { url: HOSTED_URL, auth: { CLIENT_ID: "https://cursor.com/oauth/mcp-client.json" } } },
+    });
+    expectAllPass(fx.root);
+  });
+
+  for (const [path, urlKey] of [
+    [".mcp.json", "url"],
+    ["mcp_config.json", "serverUrl"],
+    ["mcp.json", "url"],
+  ]) {
+    const starts = `^${escapeRe(path)}: `;
+    const editServer = (fn) => fx.editJson(path, (j) => fn(j.mcpServers["jiffy-hosted"], j));
+
+    for (const url of ["https://example.com/mcp", "https://mcp-staging.jiffylabs.ai/mcp", "http://mcp.jiffylabs.ai/mcp", `${HOSTED_URL}/`]) {
+      test(`${path} with the URL ${url} fails`, () => {
+        editServer((server) => {
+          server[urlKey] = url;
+        });
+        expectOnly(fx.root, "mcp", new RegExp(`${starts}"${urlKey}" is "${escapeRe(url)}", expected "${escapeRe(HOSTED_URL)}"`));
+      });
+    }
+    test(`${path} with another server name fails`, () => {
+      fx.editJson(path, (j) => {
+        j.mcpServers = { jiffy: j.mcpServers["jiffy-hosted"] };
+      });
+      expectOnly(fx.root, "mcp", new RegExp(`${starts}.*exactly one server, named "jiffy-hosted", found "jiffy"$`));
+    });
+    test(`${path} with a second server fails`, () => {
+      fx.editJson(path, (j) => {
+        j.mcpServers.other = { command: "npx", args: ["other"] };
+      });
+      expectOnly(fx.root, "mcp", new RegExp(`${starts}.*exactly one server, named "jiffy-hosted", found "jiffy-hosted", "other"$`));
+    });
+    for (const [key, value] of [["headers", { Authorization: "Bearer x" }], ["command", "npx"], ["env", { TOKEN: "x" }]]) {
+      test(`${path} with "${key}" in the server fails`, () => {
+        editServer((server) => {
+          server[key] = value;
+        });
+        expectOnly(fx.root, "mcp", new RegExp(`${starts}"${key}" is not allowed`));
+      });
+    }
+    test(`${path} with another key next to "mcpServers" fails`, () => {
+      fx.editJson(path, (j) => {
+        j.inputs = [];
+      });
+      expectOnly(fx.root, "mcp", new RegExp(`${starts}.*only "mcpServers"`));
+    });
+    for (const text of ["[]\n", "null\n", "{}\n", '{ "mcpServers": [] }\n', '{ "mcpServers": { "jiffy-hosted": null } }\n']) {
+      test(`${path} that is ${text.trim()} fails`, () => {
+        fx.write(path, text);
+        expectOnly(fx.root, "mcp", new RegExp(starts));
+      });
+    }
+    test(`${path} that is not valid JSON fails`, () => {
+      fx.write(path, "{,}\n");
+      expectOnly(fx.root, "mcp", new RegExp(`${escapeRe(path)}: not valid JSON`));
+    });
+    test(`a missing ${path} fails`, () => {
+      fx.remove(path);
+      expectOnly(fx.root, "mcp", new RegExp(`${starts}missing`));
+    });
+  }
+  test(".mcp.json without its type fails", () => {
+    fx.editJson(".mcp.json", (j) => {
+      delete j.mcpServers["jiffy-hosted"].type;
+    });
+    expectOnly(fx.root, "mcp", /^\.mcp\.json: "type" is missing, expected "http"/);
+  });
+  test("mcp.json with a client secret fails", () => {
+    fx.editJson("mcp.json", (j) => {
+      j.mcpServers["jiffy-hosted"].auth.CLIENT_SECRET = "x";
+    });
+    const results = runChecks(fx.root);
+    assert.match(results.mcp.join("\n"), /^mcp\.json: "auth" /);
+    // A credential must not be copied into a public CI log.
+    assert.doesNotMatch(results.mcp.join("\n"), /CLIENT_SECRET/);
+  });
   test("a folder named like a forbidden root folder is allowed deeper down", () => {
     fx.write("skills/jiffy-scanner/references/commands/x.md", "x\n");
     for (const [check, errors] of Object.entries(runChecks(fx.root))) assert.deepEqual(errors, [], check);

@@ -154,6 +154,7 @@ jobs:
           echo "available=true" >> "$GITHUB_OUTPUT"
       - name: agy plugin validate
         if: steps.install.outputs.available == 'true'
-        # Not --strict: agy warns that GEMINI.md is not an Antigravity file.
-        # That file is for Gemini CLI, so the warning is expected.
+        # Not --strict: agy warns that it never loads GEMINI.md, .mcp.json and
+        # mcp.json. Those files are for Gemini CLI, Claude and Cursor, so the
+        # warnings are expected.
         run: agy plugin validate ./

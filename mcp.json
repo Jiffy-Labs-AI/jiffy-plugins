@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "jiffy-hosted": {
+      "url": "https://mcp.jiffylabs.ai/mcp",
+      "auth": {
+        "CLIENT_ID": "https://cursor.com/oauth/mcp-client.json"
+      }
+    }
+  }
+}

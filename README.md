@@ -2,13 +2,17 @@
 
 Jiffy checks AI tools for malicious or risky behavior before you install them. This plugin adds the Jiffy Skill (`jiffy-scanner`) to your AI agent. The skill teaches the agent to check Agent Skills, Claude Code plugins and MCP servers with Jiffy before it installs them, and to audit what is already installed on your computer.
 
-The checks run through the `jiffy` CLI on your own computer. It signs in to your Jiffy account, sends the files to Jiffy, and returns one of four results: block, review, pass or unverified.
+There are two ways to run a check, and the skill picks the one that fits:
+
+- **Jiffy's hosted MCP server** checks public GitHub repositories, with nothing to install. The plugin connects Claude Code, Cursor and Antigravity to it.
+- **The `jiffy` CLI** runs on your own computer and checks everything else: local folders, private repositories, npm packages and what is already installed.
+
+A check that the skill can read ends in one of four results: block, review, pass or unverified.
 
 ## Requirements
 
-- Node.js 20 or newer
-- The `jiffy` CLI (`@jiffylabs/jiffy-cli`). The skill offers to install it the first time it needs it.
-- A Jiffy account
+- A Jiffy account. Only a guest Quickstart works without one (see "Hosted MCP server" below).
+- For the CLI: Node.js 20 or newer, and the `jiffy` CLI (`@jiffylabs/jiffy-cli`). The skill offers to install the CLI the first time it needs it.
 
 ## Install
 
@@ -19,11 +23,19 @@ The checks run through the `jiffy` CLI on your own computer. It signs in to your
 /plugin install jiffy@jiffy-labs
 ```
 
+The plugin connects Claude Code to the hosted MCP server. You sign in in your browser the first time a scan needs your account. If the sign-in page does not open, run `/mcp` and choose `jiffy-hosted`.
+
 Jiffy is also coming soon to Anthropic's plugin directory.
 
 ### Cursor
 
 Install Jiffy from the Cursor Marketplace (coming soon).
+
+The plugin connects Cursor to the hosted MCP server. Cursor offers sign-in only after a scan has failed once:
+
+1. Ask the agent for a signed-in scan. It fails with "Unauthorized".
+2. Open **Customize**, find `jiffy-hosted` and select **Sign In**.
+3. Ask the agent again.
 
 ### Gemini CLI
 
@@ -31,11 +43,18 @@ Install Jiffy from the Cursor Marketplace (coming soon).
 gemini extensions install https://github.com/Jiffy-Labs-AI/jiffy-plugins
 ```
 
+Gemini CLI does not connect to the hosted MCP server yet, so the skill uses the CLI there.
+
 ### Antigravity
 
 ```sh
 agy plugin install https://github.com/Jiffy-Labs-AI/jiffy-plugins
 ```
+
+The plugin connects Antigravity to the hosted MCP server. To sign in:
+
+- **In the app:** open **Plugins > Installed > MCP Servers** and select **Authenticate** next to `jiffy-hosted`. Then copy the code from your browser into the app.
+- **In the `agy` CLI:** open `/plugin`, expand `jiffy` under **Installed** and choose **Sign in**.
 
 ### Any agent, through skills.sh
 
@@ -43,11 +62,20 @@ agy plugin install https://github.com/Jiffy-Labs-AI/jiffy-plugins
 npx skills add Jiffy-Labs-AI/jiffy-plugins
 ```
 
-The `skills` CLI itself needs Node.js 22.20 or newer.
+The `skills` CLI itself needs Node.js 22.20 or newer. It installs only the skill, not the connection to the hosted MCP server.
+
+## Hosted MCP server
+
+`jiffy-hosted` is Jiffy's own MCP server, at `https://mcp.jiffylabs.ai/mcp`. For a public GitHub repository, the skill offers two checks and asks which one you want before it sends anything:
+
+- **Guest Quickstart** needs no account. You get a link, paste the repository's URL and see the result of a static scan in your browser. The agent cannot see that result, so it does not install anything because of it.
+- **A signed-in scan** uses your Jiffy account. You sign in through your browser, and never by pasting a Jiffy token into the chat. The agent reads the result, which follows your organization's policy.
+
+The server reads a repository's default branch, and only the files it recognizes: skills, READMEs, package manifests, MCP configs and agent instruction files. It does not read an MCP server's source code, or a plugin's hooks, commands or agents. So the skill reports a clean result for one of those as unverified, and offers a CLI scan.
 
 ## First run
 
-When the skill needs Jiffy and the `jiffy` CLI is missing, the skill asks you before it installs the CLI. It runs the npm command below, or the pnpm command if pnpm is installed. Both pin the exact CLI version the skill was built for:
+When a check needs the `jiffy` CLI and it is missing, the skill asks you before it installs the CLI. It runs the npm command below, or the pnpm command if pnpm is installed. Both pin the exact CLI version the skill was built for:
 
 ```sh
 npm install -g --ignore-scripts @jiffylabs/jiffy-cli@1.2.1
@@ -58,8 +86,9 @@ Then it asks you to sign in with `jiffy setup` or `jiffy login`. Both open a sig
 
 ## What is sent to Jiffy
 
-The skill sends nothing by itself. Everything below is sent to Jiffy at https://app.jiffylabs.ai, together with your sign-in token, by the `jiffy` CLI or, if you connect it, by the Jiffy MCP server.
+The skill sends nothing by itself. Your AI tool sends what the first item below describes to the hosted MCP server. Everything else is sent to Jiffy at https://app.jiffylabs.ai, together with your sign-in token, by the `jiffy` CLI or, if you connect it, by the Jiffy MCP server.
 
+- **Hosted MCP server.** Once the plugin is installed in Claude Code, Cursor or Antigravity, the tool connects to `https://mcp.jiffylabs.ai/mcp` to list the server's tools, without signing in. A guest Quickstart or a signed-in scan sends the repository's URL. Jiffy then fetches the files it recognizes from GitHub. For a signed-in scan, it runs static, sandboxed and model analysis on them, and keeps a record of the scan with your account, your organization, the URL and the revision. Reading a result sends the scan's ID. The server never receives local files or the list of what you have installed. Its sign-in is separate from the CLI's, and your AI tool keeps it.
 - **Sign-in.** `jiffy setup` and `jiffy login` send your computer's name, which Jiffy uses as the label of your sign-in token. `jiffy status` sends only the token.
 - **Lookup.** `jiffy scanner lookup`, and the first step of every scan unless you pass `--no-lookup`, send the artifact's public name: the GitHub owner and repository, or the npm package name.
 - **Fetching the source.** To scan a remote source, the CLI first downloads it to a temporary folder on your computer and deletes the folder afterwards. It clones git sources with your own git setup and downloads npm packages from your configured registry. Your login details for those sites are never sent to Jiffy.

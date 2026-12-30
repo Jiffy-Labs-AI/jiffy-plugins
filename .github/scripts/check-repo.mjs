@@ -4,7 +4,8 @@
 // Every file in this repository ships to users as the plugin, so these
 // checks guard what users get: valid manifests with only allowed keys, one
 // version everywhere, the skill's frontmatter, the Cursor and Antigravity
-// manifest fields, the allow-list of files, and Anthropic's size limits.
+// manifest fields, the three MCP files, the allow-list of files, and
+// Anthropic's size limits.
 //
 // Run from the repository root: node .github/scripts/check-repo.mjs
 // It prints every failure, not only the first, and exits 1 if any check fails.
@@ -12,6 +13,7 @@
 import { existsSync, openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { badPinsIn, frontmatter, listFiles, markdownSection, pinsIn, readJson } from "./lib.mjs";
 
 export const PLUGIN_NAME = "jiffy";
@@ -429,6 +431,64 @@ export function checkAntigravityManifest(repo) {
   return errors;
 }
 
+// --- MCP files -------------------------------------------------------------
+
+// The hosted server's name. The local MCP server already uses "jiffy".
+const MCP_SERVER = "jiffy-hosted";
+const MCP_URL = "https://mcp.jiffylabs.ai/mcp";
+
+// The only MCP files that may ship, each with the exact server entry its tool
+// needs. Each tool finds its own file at the plugin root. A file here makes a
+// tool connect to a server for every user, so nothing else is accepted: no
+// other URL, no second server, no command to run and no credentials.
+const MCP_FILES = {
+  // Claude
+  ".mcp.json": { type: "http", url: MCP_URL },
+  // Antigravity
+  "mcp_config.json": { serverUrl: MCP_URL },
+  // Cursor. It signs in with its own public client ID only when the file
+  // names it. This is the address of a public document, not a secret.
+  "mcp.json": { url: MCP_URL, auth: { CLIENT_ID: "https://cursor.com/oauth/mcp-client.json" } },
+};
+
+export function checkMcpFiles(repo) {
+  const errors = [];
+  for (const [path, expected] of Object.entries(MCP_FILES)) {
+    const e = (msg) => errors.push(`${path}: ${msg}`);
+    if (!repo.files.some((file) => file.path === path)) {
+      e("missing");
+      continue;
+    }
+    const json = tryJson(repo, path, errors);
+    if (json === undefined) continue;
+    if (!isObject(json) || !isDeepStrictEqual(Object.keys(json), ["mcpServers"])) {
+      e('must be a JSON object with only "mcpServers"');
+      continue;
+    }
+    const names = isObject(json.mcpServers) ? Object.keys(json.mcpServers) : [];
+    if (!isDeepStrictEqual(names, [MCP_SERVER])) {
+      const found = names.map((name) => JSON.stringify(name)).join(", ") || "none";
+      e(`"mcpServers" must have exactly one server, named "${MCP_SERVER}", found ${found}`);
+      continue;
+    }
+    const server = json.mcpServers[MCP_SERVER];
+    if (!isObject(server)) {
+      e(`"${MCP_SERVER}" must be an object`);
+      continue;
+    }
+    for (const key of Object.keys(server)) {
+      if (!Object.hasOwn(expected, key)) e(`"${key}" is not allowed in the "${MCP_SERVER}" server`);
+    }
+    for (const [key, value] of Object.entries(expected)) {
+      if (isDeepStrictEqual(server[key], value)) continue;
+      // An object, such as "auth", can hold a secret, so it is never printed.
+      if (isObject(value)) e(`"${key}" must be exactly ${JSON.stringify(value)}`);
+      else e(`"${key}" is ${Object.hasOwn(server, key) ? JSON.stringify(server[key]) : "missing"}, expected ${JSON.stringify(value)}`);
+    }
+  }
+  return errors;
+}
+
 // --- The allow-list of files -----------------------------------------------
 
 // Every tracked file must be one of ALLOWED_FILES or sit under one of
@@ -447,6 +507,8 @@ const ALLOWED_FILES = [
   ".cursor-plugin/plugin.json",
   ".antigravity-plugin/plugin.json",
   "gemini-extension.json",
+  // checkMcpFiles checks what these three hold.
+  ...Object.keys(MCP_FILES),
   "GEMINI.md",
   "README.md",
   "LICENSE",
@@ -462,8 +524,8 @@ const ALLOWED_DIRS = ["assets/", ".github/scripts/", ".github/workflows/", "skil
 
 const isAllowedPath = (path) => ALLOWED_FILES.includes(path) || ALLOWED_DIRS.some((dir) => path.startsWith(dir));
 
-// Even inside an allowed folder, these names are refused. MCP config files
-// make a tool start MCP servers, and node_modules never belongs here.
+// MCP config files make a tool connect to MCP servers. Even inside an allowed
+// folder, these names are refused. Only the exact paths in MCP_FILES may ship.
 const FORBIDDEN_ANYWHERE = [".mcp.json", "mcp.json", "mcp_config.json"];
 
 // npm pack always leaves these out, so a skill file with one of these names
@@ -494,7 +556,9 @@ export function checkForbidden(repo) {
       );
     }
     if (lower.slice(0, -1).includes("node_modules")) errors.push(`${file.path}: node_modules must never be added`);
-    if (FORBIDDEN_ANYWHERE.includes(name)) errors.push(`${file.path}: MCP config files must never be added`);
+    if (FORBIDDEN_ANYWHERE.includes(name) && !Object.hasOwn(MCP_FILES, file.path)) {
+      errors.push(`${file.path}: an MCP config file is allowed only at the repository root, as ${Object.keys(MCP_FILES).join(", ")}`);
+    }
     if (OS_JUNK.includes(name) || lower.includes("__macosx")) errors.push(`${file.path}: OS junk files must never be added`);
     if (lower[0] === "skills") {
       for (const part of parts.slice(1)) {
@@ -563,6 +627,7 @@ export const CHECKS = {
   skill: checkSkill,
   cursor: checkCursorManifest,
   antigravity: checkAntigravityManifest,
+  mcp: checkMcpFiles,
   forbidden: checkForbidden,
   limits: checkLimits,
 };
