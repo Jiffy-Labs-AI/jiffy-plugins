@@ -13,7 +13,6 @@
 import { existsSync, openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 import { badPinsIn, frontmatter, listFiles, markdownSection, pinsIn, readJson } from "./lib.mjs";
 
 export const PLUGIN_NAME = "jiffy";
@@ -451,40 +450,16 @@ const MCP_FILES = {
   "mcp.json": { url: MCP_URL, auth: { CLIENT_ID: "https://cursor.com/oauth/mcp-client.json" } },
 };
 
+// Compares the text, not the parsed JSON. JSON.parse keeps only the last of
+// two keys with the same name, but Antigravity merges them, so a repeated key
+// could ship a server that a check of the parsed file never sees. The message
+// goes to a public CI log, so it never repeats what the file holds.
 export function checkMcpFiles(repo) {
   const errors = [];
-  for (const [path, expected] of Object.entries(MCP_FILES)) {
-    const e = (msg) => errors.push(`${path}: ${msg}`);
-    if (!repo.files.some((file) => file.path === path)) {
-      e("missing");
-      continue;
-    }
-    const json = tryJson(repo, path, errors);
-    if (json === undefined) continue;
-    if (!isObject(json) || !isDeepStrictEqual(Object.keys(json), ["mcpServers"])) {
-      e('must be a JSON object with only "mcpServers"');
-      continue;
-    }
-    const names = isObject(json.mcpServers) ? Object.keys(json.mcpServers) : [];
-    if (!isDeepStrictEqual(names, [MCP_SERVER])) {
-      const found = names.map((name) => JSON.stringify(name)).join(", ") || "none";
-      e(`"mcpServers" must have exactly one server, named "${MCP_SERVER}", found ${found}`);
-      continue;
-    }
-    const server = json.mcpServers[MCP_SERVER];
-    if (!isObject(server)) {
-      e(`"${MCP_SERVER}" must be an object`);
-      continue;
-    }
-    for (const key of Object.keys(server)) {
-      if (!Object.hasOwn(expected, key)) e(`"${key}" is not allowed in the "${MCP_SERVER}" server`);
-    }
-    for (const [key, value] of Object.entries(expected)) {
-      if (isDeepStrictEqual(server[key], value)) continue;
-      // An object, such as "auth", can hold a secret, so it is never printed.
-      if (isObject(value)) e(`"${key}" must be exactly ${JSON.stringify(value)}`);
-      else e(`"${key}" is ${Object.hasOwn(server, key) ? JSON.stringify(server[key]) : "missing"}, expected ${JSON.stringify(value)}`);
-    }
+  for (const [path, server] of Object.entries(MCP_FILES)) {
+    const expected = `${JSON.stringify({ mcpServers: { [MCP_SERVER]: server } }, null, 2)}\n`;
+    if (!repo.files.some((file) => file.path === path)) errors.push(`${path}: missing`);
+    else if (repo.text(path) !== expected) errors.push(`${path}: must hold exactly this text, with one line break at the end:\n${expected}`);
   }
   return errors;
 }

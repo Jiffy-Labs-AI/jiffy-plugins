@@ -72,7 +72,7 @@ Three MCP files at the repository root connect a tool to Jiffy's hosted MCP serv
 | `mcp_config.json` | Antigravity | `serverUrl` |
 | `mcp.json` | Cursor | `url`, and `auth` with Cursor's own public `CLIENT_ID` |
 
-`repo-checks` accepts only these entries, exactly as they are in `MCP_FILES` in `check-repo.mjs`. Each file must have one server, named `jiffy-hosted`, because `jiffy` is the local MCP server. Another URL, a second server, a command, a header or a client secret fails, and so does an MCP file anywhere else. To test against another server, change the URL in a copy of the plugin outside this repository, and never commit it. Gemini CLI reads MCP servers only from `gemini-extension.json`, which has none, so it does not connect to the hosted server.
+The entries are in `MCP_FILES` in `check-repo.mjs`, and `repo-checks` compares each file's text with them, character for character. So another URL, a second server, a repeated key, a command, a header or a client secret fails, and so does an MCP file anywhere else. The server is named `jiffy-hosted`, because `jiffy` is the local MCP server. To test against another server, change the URL in a copy of the plugin outside this repository, and never commit it. Gemini CLI reads MCP servers only from `gemini-extension.json`, which has none, so it does not connect to the hosted server.
 
 `.claude-plugin/icon.png` is the only file in `.claude-plugin/` besides the manifests. It is the plugin's picture in Anthropic's directory, which looks for it there, and `icon` in `.claude-plugin/plugin.json` names it. Claude Code does not read it. Cursor and Antigravity use `assets/logo.png`, the same picture. `repo-checks` checks that `icon` names a real image inside the plugin.
 
@@ -118,8 +118,8 @@ node .github/scripts/merge-gate.mjs
 1. Change the skill in jiffy-cli. A skill that differs from the npm release at its `metadata.version` needs the next unreleased version, set the same in `metadata.version`, both install pins and jiffy-cli's `package.json`.
 2. Publish that CLI release to npm.
 3. Here, run `node .github/scripts/sync-skill.mjs <version>` with that release's version, and open a pull request (see "Syncing the skill from a CLI release").
-4. When every check passes, including `merge-gate`, squash-merge the pull request.
-5. Tag the pull request's merge commit with the skill's version and push the tag. Only maintainers can, through the bypass of the "release tags" ruleset. Find the merge commit with `git log --oneline origin/main`, and tag it by its hash, because another pull request may have been merged after it:
+4. When every check passes, including `merge-gate`, squash-merge the pull request. If another pull request changes files that ship, such as an MCP file or the README, and belongs in the same release, wait until it is approved and tested too. Then merge it straight after this one. Claude Code sends users new files only when the version changes, so anyone who updates between the two merges misses the second one until the next version.
+5. Tag the merge commit of the release's last pull request with the skill's version and push the tag. That is the sync pull request, or the one you merged straight after it in step 4. An earlier commit would leave the later files out of Anthropic's directory. Only maintainers can push the tag, through the bypass of the "release tags" ruleset. Find the merge commit with `git log --oneline origin/main`, and tag it by its hash, because a pull request that is not part of the release may have been merged after it:
 
    ```sh
    git fetch origin
