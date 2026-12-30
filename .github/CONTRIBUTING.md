@@ -60,9 +60,19 @@ Then:
 
 The Claude Code marketplace entry uses `source: "./"`, so the whole repository is the plugin and every file in it ships to users. Anthropic's plugin directory is the one exception: it sees the `claude-directory` branch, which has every file except `.github/` (see "Anthropic's plugin directory and the `claude-directory` branch" below). Each tool also loads some files, folders and manifest keys on its own, such as hooks, MCP servers, commands, agents, rules, monitors, output styles and themes, and new tool releases add more. A list of names to refuse would always be one release behind, so `repo-checks` uses allow-lists instead:
 
-- Every file that git tracks must be one of these files, or sit under `assets/`, `.github/` or `skills/jiffy-scanner/`: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/icon.png`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `GEMINI.md`, `README.md`, `LICENSE`, `SECURITY.md`, `.gitattributes` and `.gitignore`. Anything else fails, including a second skill folder such as `skills/helper/`.
+- Every file that git tracks must be one of these files, or sit under `assets/`, `.github/` or `skills/jiffy-scanner/`: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/icon.png`, `.cursor-plugin/plugin.json`, `.antigravity-plugin/plugin.json`, `gemini-extension.json`, `.mcp.json`, `mcp_config.json`, `mcp.json`, `GEMINI.md`, `README.md`, `LICENSE`, `SECURITY.md`, `.gitattributes` and `.gitignore`. Anything else fails, including a second skill folder such as `skills/helper/`.
 - `.claude-plugin/plugin.json`, the marketplace file (its top level and its plugin entry) and `gemini-extension.json` may use only the keys on their allow-lists. These are the keys the files use today and plain listing metadata, such as `category` and `tags` in the marketplace entry. The marketplace entry's `source` must stay `"./"`. The Cursor and Antigravity manifests may use only the fields in each tool's own schema.
-- `hooks`, `mcpServers`, `lspServers`, `commands`, `agents` and `rules` are refused in every manifest, including the Cursor and Antigravity ones, whose schemas allow some of them.
+- `hooks`, `mcpServers`, `lspServers`, `commands`, `agents` and `rules` are refused in every manifest, including the Cursor and Antigravity ones, whose schemas allow some of them. MCP servers come only from the three files below.
+
+Three MCP files at the repository root connect a tool to Jiffy's hosted MCP server, `https://mcp.jiffylabs.ai/mcp`. Each tool finds its own file, so no manifest names them:
+
+| File | Tool | What the `jiffy-hosted` entry holds |
+| --- | --- | --- |
+| `.mcp.json` | Claude | `type` (`http`) and `url` |
+| `mcp_config.json` | Antigravity | `serverUrl` |
+| `mcp.json` | Cursor | `url`, and `auth` with Cursor's own public `CLIENT_ID` |
+
+The entries are in `MCP_FILES` in `check-repo.mjs`, and `repo-checks` compares each file's text with them, character for character. So another URL, a second server, a repeated key, a command, a header or a client secret fails, and so does an MCP file anywhere else. The server is named `jiffy-hosted`, because `jiffy` is the local MCP server. To test against another server, change the URL in a copy of the plugin outside this repository, and never commit it. Gemini CLI reads MCP servers only from `gemini-extension.json`, which has none, so it does not connect to the hosted server.
 
 `.claude-plugin/icon.png` is the only file in `.claude-plugin/` besides the manifests. It is the plugin's picture in Anthropic's directory, which looks for it there, and `icon` in `.claude-plugin/plugin.json` names it. Claude Code does not read it. Cursor and Antigravity use `assets/logo.png`, the same picture. `repo-checks` checks that `icon` names a real image inside the plugin.
 
@@ -70,7 +80,7 @@ The allow-lists are in `check-repo.mjs`. To ship a new file, folder or manifest 
 
 Even inside the allowed folders, never add:
 
-- an MCP config file: `.mcp.json`, `mcp.json` or `mcp_config.json`
+- an MCP config file (`.mcp.json`, `mcp.json` or `mcp_config.json`). Only the three at the repository root may ship.
 - `node_modules/`
 - OS files such as `.DS_Store`, `Thumbs.db` or `desktop.ini`
 - symlinks or git submodules
@@ -86,8 +96,8 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 `ci.yml` runs four checks. The `main` ruleset should require all four, and a maintainer adds each one to the ruleset in the repository settings. A check blocks a merge only after it is added there. The four checks are:
 
-- `repo-checks` runs `check-repo.mjs` and the tests. It checks that the five manifests are valid JSON, that the plugin is named `jiffy` in the four plugin manifests and in the marketplace's plugin entry, that the marketplace itself is named `jiffy-labs`, that the version is the same in every place listed above, that SKILL.md has a `name` and a `description`, that SKILL.md names the lowest CLI version it needs once ("This skill needs `jiffy` <version> or newer."), no newer than the skill's own version, the Cursor and Antigravity manifests' fields, the allow-lists of files and manifest keys (see "What the plugin may ship"), and the size limits. It also checks every other `@jiffylabs/jiffy-cli@<version>` pin in the repository. It refuses a tag or a range, such as `@latest`, in place of a version, and an install command with no version at all.
-- `claude-validate`, `gemini-validate` and `antigravity-validate` run each tool's own validator. `agy plugin validate` runs without `--strict`, because Antigravity always warns that it never loads `GEMINI.md`. That file is for Gemini CLI, so the warning is expected. If Google removes the pinned Antigravity build, `antigravity-validate` passes with a warning and the schema check in `repo-checks` covers for it until someone updates the build (see "Bumping a validator").
+- `repo-checks` runs `check-repo.mjs` and the tests. It checks that the five manifests are valid JSON, that the plugin is named `jiffy` in the four plugin manifests and in the marketplace's plugin entry, that the marketplace itself is named `jiffy-labs`, that the version is the same in every place listed above, that SKILL.md has a `name` and a `description`, that SKILL.md names the lowest CLI version it needs once ("This skill needs `jiffy` <version> or newer."), no newer than the skill's own version, the Cursor and Antigravity manifests' fields, the three MCP files, the allow-lists of files and manifest keys (see "What the plugin may ship"), and the size limits. It also checks every other `@jiffylabs/jiffy-cli@<version>` pin in the repository. It refuses a tag or a range, such as `@latest`, in place of a version, and an install command with no version at all.
+- `claude-validate`, `gemini-validate` and `antigravity-validate` run each tool's own validator. `agy plugin validate` runs without `--strict`, because Antigravity always warns that it never loads `GEMINI.md`, `.mcp.json` and `mcp.json`. Those files are for Gemini CLI, Claude and Cursor, so the warnings are expected. If Google removes the pinned Antigravity build, `antigravity-validate` passes with a warning and the schema check in `repo-checks` covers for it until someone updates the build (see "Bumping a validator").
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
 
@@ -108,8 +118,8 @@ node .github/scripts/merge-gate.mjs
 1. Change the skill in jiffy-cli. A skill that differs from the npm release at its `metadata.version` needs the next unreleased version, set the same in `metadata.version`, both install pins and jiffy-cli's `package.json`.
 2. Publish that CLI release to npm.
 3. Here, run `node .github/scripts/sync-skill.mjs <version>` with that release's version, and open a pull request (see "Syncing the skill from a CLI release").
-4. When every check passes, including `merge-gate`, squash-merge the pull request.
-5. Tag the pull request's merge commit with the skill's version and push the tag. Only maintainers can, through the bypass of the "release tags" ruleset. Find the merge commit with `git log --oneline origin/main`, and tag it by its hash, because another pull request may have been merged after it:
+4. When every check passes, including `merge-gate`, squash-merge the pull request. If another pull request changes files that ship, such as an MCP file or the README, and belongs in the same release, wait until it is approved and tested too. Then merge it straight after this one. Claude Code sends users new files only when the version changes, so anyone who updates between the two merges misses the second one until the next version.
+5. Tag the merge commit of the release's last pull request with the skill's version and push the tag. That is the sync pull request, or the one you merged straight after it in step 4. An earlier commit would leave the later files out of Anthropic's directory. Only maintainers can push the tag, through the bypass of the "release tags" ruleset. Find the merge commit with `git log --oneline origin/main`, and tag it by its hash, because a pull request that is not part of the release may have been merged after it:
 
    ```sh
    git fetch origin

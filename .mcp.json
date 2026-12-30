@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "jiffy-hosted": {
+      "type": "http",
+      "url": "https://mcp.jiffylabs.ai/mcp"
+    }
+  }
+}

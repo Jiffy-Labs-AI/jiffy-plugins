@@ -4,7 +4,8 @@
 // Every file in this repository ships to users as the plugin, so these
 // checks guard what users get: valid manifests with only allowed keys, one
 // version everywhere, the skill's frontmatter, the Cursor and Antigravity
-// manifest fields, the allow-list of files, and Anthropic's size limits.
+// manifest fields, the three MCP files, the allow-list of files, and
+// Anthropic's size limits.
 //
 // Run from the repository root: node .github/scripts/check-repo.mjs
 // It prints every failure, not only the first, and exits 1 if any check fails.
@@ -429,6 +430,40 @@ export function checkAntigravityManifest(repo) {
   return errors;
 }
 
+// --- MCP files -------------------------------------------------------------
+
+// The hosted server's name. The local MCP server already uses "jiffy".
+const MCP_SERVER = "jiffy-hosted";
+const MCP_URL = "https://mcp.jiffylabs.ai/mcp";
+
+// The only MCP files that may ship, each with the exact server entry its tool
+// needs. Each tool finds its own file at the plugin root. A file here makes a
+// tool connect to a server for every user, so nothing else is accepted: no
+// other URL, no second server, no command to run and no credentials.
+const MCP_FILES = {
+  // Claude
+  ".mcp.json": { type: "http", url: MCP_URL },
+  // Antigravity
+  "mcp_config.json": { serverUrl: MCP_URL },
+  // Cursor. It signs in with its own public client ID only when the file
+  // names it. This is the address of a public document, not a secret.
+  "mcp.json": { url: MCP_URL, auth: { CLIENT_ID: "https://cursor.com/oauth/mcp-client.json" } },
+};
+
+// Compares the text, not the parsed JSON. JSON.parse keeps only the last of
+// two keys with the same name, but Antigravity merges them, so a repeated key
+// could ship a server that a check of the parsed file never sees. The message
+// goes to a public CI log, so it never repeats what the file holds.
+export function checkMcpFiles(repo) {
+  const errors = [];
+  for (const [path, server] of Object.entries(MCP_FILES)) {
+    const expected = `${JSON.stringify({ mcpServers: { [MCP_SERVER]: server } }, null, 2)}\n`;
+    if (!repo.files.some((file) => file.path === path)) errors.push(`${path}: missing`);
+    else if (repo.text(path) !== expected) errors.push(`${path}: must hold exactly this text, with one line break at the end:\n${expected}`);
+  }
+  return errors;
+}
+
 // --- The allow-list of files -----------------------------------------------
 
 // Every tracked file must be one of ALLOWED_FILES or sit under one of
@@ -447,6 +482,8 @@ const ALLOWED_FILES = [
   ".cursor-plugin/plugin.json",
   ".antigravity-plugin/plugin.json",
   "gemini-extension.json",
+  // checkMcpFiles checks what these three hold.
+  ...Object.keys(MCP_FILES),
   "GEMINI.md",
   "README.md",
   "LICENSE",
@@ -462,8 +499,8 @@ const ALLOWED_DIRS = ["assets/", ".github/scripts/", ".github/workflows/", "skil
 
 const isAllowedPath = (path) => ALLOWED_FILES.includes(path) || ALLOWED_DIRS.some((dir) => path.startsWith(dir));
 
-// Even inside an allowed folder, these names are refused. MCP config files
-// make a tool start MCP servers, and node_modules never belongs here.
+// MCP config files make a tool connect to MCP servers. Even inside an allowed
+// folder, these names are refused. Only the exact paths in MCP_FILES may ship.
 const FORBIDDEN_ANYWHERE = [".mcp.json", "mcp.json", "mcp_config.json"];
 
 // npm pack always leaves these out, so a skill file with one of these names
@@ -494,7 +531,9 @@ export function checkForbidden(repo) {
       );
     }
     if (lower.slice(0, -1).includes("node_modules")) errors.push(`${file.path}: node_modules must never be added`);
-    if (FORBIDDEN_ANYWHERE.includes(name)) errors.push(`${file.path}: MCP config files must never be added`);
+    if (FORBIDDEN_ANYWHERE.includes(name) && !Object.hasOwn(MCP_FILES, file.path)) {
+      errors.push(`${file.path}: an MCP config file is allowed only at the repository root, as ${Object.keys(MCP_FILES).join(", ")}`);
+    }
     if (OS_JUNK.includes(name) || lower.includes("__macosx")) errors.push(`${file.path}: OS junk files must never be added`);
     if (lower[0] === "skills") {
       for (const part of parts.slice(1)) {
@@ -563,6 +602,7 @@ export const CHECKS = {
   skill: checkSkill,
   cursor: checkCursorManifest,
   antigravity: checkAntigravityManifest,
+  mcp: checkMcpFiles,
   forbidden: checkForbidden,
   limits: checkLimits,
 };

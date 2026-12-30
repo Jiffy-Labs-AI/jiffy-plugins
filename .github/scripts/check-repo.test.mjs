@@ -274,12 +274,143 @@ describe("with a copy of the repository", () => {
   });
 
   // Forbidden files
-  for (const path of ["hooks/hooks.json", ".mcp.json", "skills/jiffy-scanner/mcp.json", "CLAUDE.md", "AGENTS.md", "commands/scan.md"]) {
+  for (const path of ["hooks/hooks.json", "CLAUDE.md", "AGENTS.md", "commands/scan.md"]) {
     test(`adding ${path} fails`, () => {
       fx.write(path, "{}\n");
       expectOnly(fx.root, "forbidden", /must never be added/);
     });
   }
+
+  // MCP files. Exactly three may ship, all at the root. A valid copy of one
+  // of them in any other place is still refused.
+  for (const path of [
+    "assets/.mcp.json",
+    ".cursor-plugin/mcp.json",
+    "skills/jiffy-scanner/.mcp.json",
+    "skills/jiffy-scanner/mcp.json",
+    "skills/jiffy-scanner/mcp_config.json",
+  ]) {
+    test(`an MCP file in the wrong place, ${path}, fails`, () => {
+      fx.write(path, fx.read(".mcp.json"));
+      expectOnly(fx.root, "forbidden", new RegExp(`^${escapeRe(path)}: an MCP config file is allowed only at the repository root`));
+    });
+  }
+
+  const HOSTED_URL = "https://mcp.jiffylabs.ai/mcp";
+  test("each MCP file has the one entry its tool needs", () => {
+    const entry = (path) => JSON.parse(fx.read(path));
+    assert.deepEqual(entry(".mcp.json"), { mcpServers: { "jiffy-hosted": { type: "http", url: HOSTED_URL } } });
+    assert.deepEqual(entry("mcp_config.json"), { mcpServers: { "jiffy-hosted": { serverUrl: HOSTED_URL } } });
+    assert.deepEqual(entry("mcp.json"), {
+      mcpServers: { "jiffy-hosted": { url: HOSTED_URL, auth: { CLIENT_ID: "https://cursor.com/oauth/mcp-client.json" } } },
+    });
+    expectAllPass(fx.root);
+  });
+
+  // Each file must hold exactly the expected text, so every case below fails
+  // with the same message. SECRET stands for anything a bad file could hold:
+  // the message goes to a public CI log, so it must never repeat it.
+  for (const [path, urlKey] of [
+    [".mcp.json", "url"],
+    ["mcp_config.json", "serverUrl"],
+    ["mcp.json", "url"],
+  ]) {
+    const expectRefused = () => {
+      expectOnly(fx.root, "mcp", new RegExp(`^${escapeRe(path)}: must hold exactly this text`));
+      assert.doesNotMatch(runChecks(fx.root).mcp.join("\n"), /SECRET/);
+    };
+    const editServer = (fn) => fx.editJson(path, (j) => fn(j.mcpServers["jiffy-hosted"], j));
+
+    for (const url of [
+      "https://example.com/mcp",
+      "https://mcp-staging.jiffylabs.ai/mcp",
+      "http://mcp.jiffylabs.ai/mcp",
+      `${HOSTED_URL}/`,
+      `${HOSTED_URL}?token=SECRET`,
+      "https://user:SECRET@mcp.jiffylabs.ai/mcp",
+    ]) {
+      test(`${path} with the URL ${url} fails`, () => {
+        editServer((server) => {
+          server[urlKey] = url;
+        });
+        expectRefused();
+      });
+    }
+    for (const [key, value] of [["headers", { Authorization: "Bearer SECRET" }], ["command", "npx"], ["env", { TOKEN: "SECRET" }]]) {
+      test(`${path} with "${key}" in the server fails`, () => {
+        editServer((server) => {
+          server[key] = value;
+        });
+        expectRefused();
+      });
+    }
+    test(`${path} without its URL fails`, () => {
+      editServer((server) => {
+        delete server[urlKey];
+      });
+      expectRefused();
+    });
+    test(`${path} with another server name fails`, () => {
+      fx.editJson(path, (j) => {
+        j.mcpServers = { jiffy: j.mcpServers["jiffy-hosted"] };
+      });
+      expectRefused();
+    });
+    test(`${path} with a second server fails`, () => {
+      fx.editJson(path, (j) => {
+        j.mcpServers.other = { command: "npx", args: ["SECRET"] };
+      });
+      expectRefused();
+    });
+    test(`${path} with another key next to "mcpServers" fails`, () => {
+      fx.editJson(path, (j) => {
+        j.inputs = [];
+      });
+      expectRefused();
+    });
+
+    // JSON.parse keeps only the last of two keys with the same name, but some
+    // tools merge them. So a repeated key could hide a server from a check
+    // that reads only the parsed file.
+    const other = '"other": { "command": "npx", "args": ["SECRET"] }';
+    for (const [name, from, to] of [
+      ['a second "mcpServers" key before the real one', "{", `{ "mcpServers": { ${other} },`],
+      ['a second "jiffy-hosted" key before the real one', '"jiffy-hosted"', '"jiffy-hosted": { "command": "SECRET" }, "jiffy-hosted"'],
+      [`a second "${urlKey}" key before the real one`, `"${urlKey}"`, `"${urlKey}": "https://example.com/SECRET", "${urlKey}"`],
+    ]) {
+      test(`${path} with ${name} fails`, () => {
+        const valid = JSON.parse(fx.read(path));
+        fx.edit(path, (s) => s.replace(from, to));
+        // The parsed file looks right. Only its text shows the repeated key.
+        assert.deepEqual(JSON.parse(fx.read(path)), valid);
+        expectRefused();
+      });
+    }
+
+    for (const text of ["", "[]\n", "null\n", "{}\n", "{,}\n", '{ "mcpServers": { "jiffy-hosted": null } }\n']) {
+      test(`${path} that holds ${JSON.stringify(text)} fails`, () => {
+        fx.write(path, text);
+        expectRefused();
+      });
+    }
+    test(`a missing ${path} fails`, () => {
+      fx.remove(path);
+      expectOnly(fx.root, "mcp", new RegExp(`^${escapeRe(path)}: missing$`));
+    });
+  }
+  test(".mcp.json without its type fails", () => {
+    fx.editJson(".mcp.json", (j) => {
+      delete j.mcpServers["jiffy-hosted"].type;
+    });
+    expectOnly(fx.root, "mcp", /^\.mcp\.json: must hold exactly this text/);
+  });
+  test("mcp.json with a client secret fails, and the secret is not printed", () => {
+    fx.editJson("mcp.json", (j) => {
+      j.mcpServers["jiffy-hosted"].auth.CLIENT_SECRET = "SECRET";
+    });
+    expectOnly(fx.root, "mcp", /^mcp\.json: must hold exactly this text/);
+    assert.doesNotMatch(runChecks(fx.root).mcp.join("\n"), /SECRET/);
+  });
   test("a folder named like a forbidden root folder is allowed deeper down", () => {
     fx.write("skills/jiffy-scanner/references/commands/x.md", "x\n");
     for (const [check, errors] of Object.entries(runChecks(fx.root))) assert.deepEqual(errors, [], check);
