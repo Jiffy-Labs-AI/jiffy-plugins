@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // The npm merge gate for jiffy-plugins.
 //
-// The skill pins one CLI version (@jiffylabs/jiffy-cli@<version> in SKILL.md).
-// From CLI 1.2.1, `jiffy setup` and `jiffy audit` treat any difference between
-// this skill and the copy the CLI bundles at the same version as a modified
-// skill. So a skill change may merge only when that exact version is on npm
-// and its skills/jiffy-scanner/ folder matches this one file for file. The
-// skill is edited in jiffy-cli, and sync-skill.mjs copies it here from npm.
+// The skill's metadata.version in SKILL.md is the version of the CLI release
+// that first bundles it. From CLI 1.2.1, `jiffy setup` and `jiffy audit`
+// treat any difference between this skill and the copy the CLI bundles at the
+// same version as a modified skill. So a skill change may merge only when that
+// exact version is on npm and its skills/jiffy-scanner/ folder matches this
+// one file for file. The skill is edited in jiffy-cli, and sync-skill.mjs
+// copies it here from npm.
 //
 // The gate compares files with the npm package, not with jiffy-cli's
 // repository: jiffy-cli is private, and the npm package is what users get.
@@ -21,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { listFiles, pinsIn } from "./lib.mjs";
+import { badPinsIn, EXACT_VERSION_RE, listFiles, pinsIn, skillVersion } from "./lib.mjs";
 
 const run = promisify(execFile);
 
@@ -36,13 +37,21 @@ export class NotOnNpmError extends Error {
   }
 }
 
-// The CLI version the skill pins. Both pins must agree.
-export function pinnedVersion(repoDir) {
-  const text = readFileSync(join(repoDir, SKILL_DIR, "SKILL.md"), "utf8");
-  const pins = [...new Set(pinsIn(text))];
-  if (pins.length === 0) throw new Error(`${SKILL_DIR}/SKILL.md has no ${PACKAGE}@<version> pin`);
-  if (pins.length > 1) throw new Error(`${SKILL_DIR}/SKILL.md pins more than one version: ${pins.join(", ")}`);
-  return pins[0];
+// The CLI version that first bundles the skill: SKILL.md's metadata.version.
+// SKILL.md does not need any install pin, but each one it has must be exactly
+// this version.
+export function cliVersion(repoDir) {
+  const path = `${SKILL_DIR}/SKILL.md`;
+  const text = readFileSync(join(repoDir, path), "utf8");
+  const version = skillVersion(text);
+  if (typeof version !== "string" || !EXACT_VERSION_RE.test(version)) {
+    throw new Error(`${path} metadata.version is ${JSON.stringify(version ?? null)}, which is not an exact version`);
+  }
+  const bad = badPinsIn(text);
+  if (bad.length) throw new Error(`${path} has a pin that is not an exact version: ${bad.join(", ")}`);
+  const other = [...new Set(pinsIn(text))].filter((v) => v !== version);
+  if (other.length) throw new Error(`${path} pins ${other.join(", ")}, but its metadata.version is ${version}`);
+  return version;
 }
 
 // Downloads <PACKAGE>@<version> from the public npm registry and unpacks it
@@ -126,7 +135,7 @@ export function compareDirs(a, b) {
 export async function runGate({ repoDir, fetch = fetchPackage }) {
   let version;
   try {
-    version = pinnedVersion(repoDir);
+    version = cliVersion(repoDir);
   } catch (err) {
     return { ok: false, message: err.message };
   }

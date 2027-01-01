@@ -32,7 +32,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { MANIFESTS, MARKETPLACE, PLUGIN_NAME, SKILL_MD } from "./check-repo.mjs";
-import { compareVersions, frontmatter, markdownSection, pinsIn } from "./lib.mjs";
+import { badPinsIn, compareVersions, markdownSection, pinsIn, skillVersion } from "./lib.mjs";
 
 export const BRANCH = "claude-directory";
 const BRANCH_REF = `refs/heads/${BRANCH}`;
@@ -147,15 +147,14 @@ function versionProblems(repoDir, commit, version) {
   const skill = read(SKILL_MD);
   if (skill !== undefined) {
     try {
-      const fm = frontmatter(skill);
-      const meta = fm.metadata !== null && typeof fm.metadata === "object" ? fm.metadata : {};
-      places.push([`${SKILL_MD} metadata.version`, meta.version]);
+      places.push([`${SKILL_MD} metadata.version`, skillVersion(skill)]);
     } catch (err) {
       problems.push(`${SKILL_MD}: ${err.message}`);
     }
-    const pins = pinsIn(skill);
-    if (pins.length !== 2) problems.push(`${SKILL_MD} must have exactly 2 install pins, but it has ${pins.length}`);
-    pins.forEach((v, i) => places.push([`${SKILL_MD} install pin ${i + 1}`, v]));
+    // The skill does not need any install pin, but each one it has must be
+    // exact and at the tag's version.
+    for (const bad of badPinsIn(skill)) problems.push(`${SKILL_MD}: "${bad}" is not an exact version pin`);
+    pinsIn(skill).forEach((v, i) => places.push([`${SKILL_MD} install pin ${i + 1}`, v]));
   }
 
   const readme = read("README.md");

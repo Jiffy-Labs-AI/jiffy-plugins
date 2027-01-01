@@ -188,9 +188,9 @@ export function checkVersions(repo) {
     } catch (err) {
       errors.push(err.message);
     }
-    const pins = pinsIn(text);
-    if (pins.length !== 2) errors.push(`${SKILL_MD}: expected exactly 2 @jiffylabs/jiffy-cli@<version> pins, found ${pins.length}`);
-    pins.forEach((v, i) => places.push([`${SKILL_MD} pin ${i + 1}`, v]));
+    // The skill does not need any pin, because from 1.3.0 on the user
+    // installs the CLI. But each pin it has must be at the same version.
+    pinsIn(text).forEach((v, i) => places.push([`${SKILL_MD} pin ${i + 1}`, v]));
   } else {
     errors.push(`${SKILL_MD}: missing`);
   }
@@ -218,7 +218,7 @@ export function checkVersions(repo) {
     const text = buf.toString("utf8");
     for (const bad of badPinsIn(text)) errors.push(`${file.path}: "${bad}" is not an exact version pin`);
     if (file.path === SKILL_MD || file.path === "README.md") {
-      // The counted pins are already in "places"; check the rest of the README.
+      // The pins found above are already in "places"; check the rest of the README.
       if (file.path === "README.md") {
         const all = pinsIn(text);
         all.forEach((v) => places.push(["README.md pin", v]));

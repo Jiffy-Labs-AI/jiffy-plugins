@@ -17,7 +17,7 @@ Every manifest and the skill use the same version. It is the skill's `metadata.v
 - `.cursor-plugin/plugin.json`: `version`
 - `.antigravity-plugin/plugin.json`: `version`
 - `gemini-extension.json`: `version`
-- `skills/jiffy-scanner/SKILL.md`: `metadata.version`, and the two `@jiffylabs/jiffy-cli@<version>` install pins
+- `skills/jiffy-scanner/SKILL.md`: `metadata.version`, and any `@jiffylabs/jiffy-cli@<version>` install pin. The 1.2.1 skill has two. From 1.3.0 on the skill has none, because the user installs the CLI.
 - `README.md`: the two `@jiffylabs/jiffy-cli@<version>` install commands under "First run"
 
 ## Syncing the skill from a CLI release
@@ -32,7 +32,7 @@ node .github/scripts/sync-skill.mjs <version>
 
 - `SKILL.md` exists, and no file is a symlink, has a CR byte or is part of a `.git` folder in any letter case.
 - `metadata.version` is an exact version.
-- `SKILL.md` has exactly two install pins, and every pin in the skill is at that version. No pin is a tag or a range.
+- Every install pin in the skill is at that version, and no pin is a tag or a range. The skill does not need to have any pin.
 
 It refuses a release whose skill `metadata.version` is older than the one in this repository, so a typo in `<version>` cannot take the skill back. The message names both versions, and nothing is changed. It compares the skill's version, not the CLI version you give, because a later CLI release can bundle an older skill. If this repository's `SKILL.md` has no version, for example after a sync that stopped halfway, it uses the version in `.claude-plugin/plugin.json`. To go back to an older skill on purpose, add `--allow-older`:
 
@@ -91,7 +91,7 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
 
-`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version that SKILL.md pins from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm. Until then it fails on every pull request without blocking the merge.
+`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version in SKILL.md's `metadata.version` from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm. Until then it fails on every pull request without blocking the merge.
 
 Run the same checks on your own computer, from the repository root:
 
@@ -105,7 +105,7 @@ node .github/scripts/merge-gate.mjs
 
 ### The release order for a skill change
 
-1. Change the skill in jiffy-cli. A skill that differs from the npm release at its `metadata.version` needs the next unreleased version, set the same in `metadata.version`, both install pins and jiffy-cli's `package.json`.
+1. Change the skill in jiffy-cli. A skill that differs from the npm release at its `metadata.version` needs the next unreleased version, set the same in `metadata.version`, in any install pin in the skill and in jiffy-cli's `package.json`.
 2. Publish that CLI release to npm.
 3. Here, run `node .github/scripts/sync-skill.mjs <version>` with that release's version, and open a pull request (see "Syncing the skill from a CLI release").
 4. When every check passes, including `merge-gate`, squash-merge the pull request.

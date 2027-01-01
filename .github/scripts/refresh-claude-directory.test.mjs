@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { MANIFESTS, MARKETPLACE, SKILL_MD } from "./check-repo.mjs";
-import { git, initRepo, makeFixture } from "./fixture.mjs";
-import { pinnedVersion } from "./merge-gate.mjs";
+import { git, initRepo, makeFixture, withPins } from "./fixture.mjs";
+import { cliVersion } from "./merge-gate.mjs";
 import { checkDrift, parseCommandLine, refreshClaudeDirectory } from "./refresh-claude-directory.mjs";
 
 // Every file that holds the version, as .github/CONTRIBUTING.md lists them.
@@ -84,7 +84,7 @@ describe("the claude-directory refresh", () => {
 
   beforeEach(() => {
     fx = makeFixture("jiffy-refresh-test-");
-    OLD = pinnedVersion(fx.root);
+    OLD = cliVersion(fx.root);
     NEXT = OLD.replace(/^(\d+)\.(\d+)\.(\d+)$/, (_, major, minor, patch) => `${major}.${minor}.${Number(patch) + 1}`);
     initRepo(fx.root, `release ${OLD}`);
     g("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -234,7 +234,7 @@ describe("the claude-directory refresh", () => {
     ["a manifest", "gemini-extension.json", (s, from, to) => s.replace(`"version": "${to}"`, `"version": "${from}"`), /gemini-extension\.json "version" is "OLD"/],
     ["the marketplace entry", MARKETPLACE, (s, from, to) => s.replace(`"version": "${to}"`, `"version": "${from}"`), /marketplace\.json "jiffy" entry "version" is "OLD"/],
     ["SKILL.md metadata.version", SKILL_MD, (s, from, to) => s.replace(`version: "${to}"`, `version: "${from}"`), /SKILL\.md metadata\.version is "OLD"/],
-    ["a SKILL.md install pin", SKILL_MD, (s, from, to) => s.replace(`jiffy-cli@${to}`, `jiffy-cli@${from}`), /SKILL\.md install pin 1 is "OLD"/],
+    ["a SKILL.md install pin", SKILL_MD, (s, from, to) => withPins(s, [to, from]), /SKILL\.md install pin 2 is "OLD"/],
     ["a README install pin", "README.md", (s, from, to) => s.replace(`pnpm add -g @jiffylabs/jiffy-cli@${to}`, `pnpm add -g @jiffylabs/jiffy-cli@${from}`), /README\.md "First run" pin 2 is "OLD"/],
   ];
   for (const [what, path, undo, pattern] of mismatches) {
@@ -249,18 +249,30 @@ describe("the claude-directory refresh", () => {
   }
 
   test("refuses a tag whose files all say another version, and lists every place", () => {
-    g("tag", `v${NEXT}`);
+    fx.edit(SKILL_MD, (s) => withPins(s, [OLD, OLD]));
+    release(`v${NEXT}`, `release ${NEXT}`);
     const { message } = expectRefusal(`v${NEXT}`, new RegExp(`v${NEXT.replaceAll(".", "\\.")} does not say`));
     // 4 manifests, the marketplace entry, metadata.version, 2 SKILL.md pins
     // and 2 README pins.
     assert.equal((message.match(/^ {4}- /gm) ?? []).length, 10, message);
   });
 
-  test("refuses a tag whose SKILL.md has a third install pin", () => {
+  for (const count of [0, 1, 2, 3]) {
+    test(`accepts a tag whose SKILL.md has ${count} install pins at the tag's version`, () => {
+      setVersion(OLD, NEXT);
+      fx.edit(SKILL_MD, (s) => withPins(s, Array(count).fill(NEXT)));
+      release(`v${NEXT}`, `release ${NEXT}`);
+      const result = refreshClaudeDirectory({ repoDir: fx.root, tag: `v${NEXT}` });
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.changed, true);
+    });
+  }
+
+  test("refuses a tag whose SKILL.md has an @latest install pin", () => {
     setVersion(OLD, NEXT);
-    fx.edit(SKILL_MD, (s) => `${s}\nOr run npx @jiffylabs/jiffy-cli@${NEXT}.\n`);
+    fx.edit(SKILL_MD, (s) => withPins(s, [NEXT, NEXT, "latest"]));
     release(`v${NEXT}`, `release ${NEXT}`);
-    expectRefusal(`v${NEXT}`, /SKILL\.md must have exactly 2 install pins, but it has 3/);
+    expectRefusal(`v${NEXT}`, /SKILL\.md: "@jiffylabs\/jiffy-cli@latest" is not an exact version pin/);
   });
 
   test('refuses a tag whose README has a third install pin under "First run"', () => {

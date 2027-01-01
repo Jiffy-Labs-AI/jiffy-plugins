@@ -10,8 +10,8 @@ import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { promisify } from "node:util";
-import { compareDirs, fetchPackage, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
-import { fakeNpm, makeFixture } from "./fixture.mjs";
+import { cliVersion, compareDirs, fetchPackage, runGate, SKILL_DIR } from "./merge-gate.mjs";
+import { fakeNpm, makeFixture, withPins } from "./fixture.mjs";
 
 const run = promisify(execFile);
 
@@ -22,11 +22,11 @@ describe("the merge gate", () => {
   });
   afterEach(() => fx.cleanup());
 
-  test("passes when the pinned version is on npm and its skill matches file for file", async () => {
+  test("passes when the skill's version is on npm and its skill matches file for file", async () => {
     const fetch = fakeNpm(fx.root);
     const result = await runGate({ repoDir: fx.root, fetch });
     assert.equal(result.ok, true, result.message);
-    assert.deepEqual(fetch.calls, [pinnedVersion(fx.root)]);
+    assert.deepEqual(fetch.calls, [cliVersion(fx.root)]);
     assert.match(result.message, /matches .* file for file/);
   });
 
@@ -68,11 +68,56 @@ describe("the merge gate", () => {
     assert.match(result.message, /could not download .*ENOTFOUND/);
   });
 
-  test("fails when SKILL.md pins two different versions", async () => {
-    fx.edit(join(SKILL_DIR, "SKILL.md"), (s) => s.replace(/@jiffylabs\/jiffy-cli@[\d.]+/, "@jiffylabs/jiffy-cli@9.9.9"));
-    const result = await runGate({ repoDir: fx.root, fetch: fakeNpm(fx.root) });
-    assert.equal(result.ok, false);
-    assert.match(result.message, /more than one version/);
+  // The CLI version comes from metadata.version, not from the install pins.
+  const skillMd = `${SKILL_DIR}/SKILL.md`;
+  const setVersion = (version) => fx.edit(skillMd, (s) => s.replace(/version: "[^"]+"/, `version: "${version}"`));
+
+  for (const pins of [[], ["4.5.6", "4.5.6"]]) {
+    test(`downloads the version in metadata.version when SKILL.md has ${pins.length} pins`, async () => {
+      setVersion("4.5.6");
+      fx.edit(skillMd, (s) => withPins(s, pins));
+      const fetch = fakeNpm(fx.root);
+      const result = await runGate({ repoDir: fx.root, fetch });
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.version, "4.5.6");
+      assert.deepEqual(fetch.calls, ["4.5.6"]);
+    });
+  }
+
+  // Each of these fails before anything is downloaded.
+  async function expectNoDownload(pattern) {
+    const fetch = fakeNpm(fx.root);
+    const result = await runGate({ repoDir: fx.root, fetch });
+    assert.equal(result.ok, false, result.message);
+    assert.match(result.message, pattern);
+    assert.deepEqual(fetch.calls, []);
+  }
+
+  test("fails when one SKILL.md pin is not at metadata.version", async () => {
+    setVersion("4.5.6");
+    fx.edit(skillMd, (s) => withPins(s, ["4.5.6", "9.9.9"]));
+    await expectNoDownload(/SKILL\.md pins 9\.9\.9, but its metadata\.version is 4\.5\.6/);
+  });
+
+  test("fails when every SKILL.md pin agrees, but not with metadata.version", async () => {
+    setVersion("4.5.6");
+    fx.edit(skillMd, (s) => withPins(s, ["9.9.9", "9.9.9"]));
+    await expectNoDownload(/SKILL\.md pins 9\.9\.9, but its metadata\.version is 4\.5\.6/);
+  });
+
+  test("fails when a SKILL.md pin is a tag", async () => {
+    fx.edit(skillMd, (s) => withPins(s, ["latest"]));
+    await expectNoDownload(/not an exact version: @jiffylabs\/jiffy-cli@latest/);
+  });
+
+  test("fails when metadata.version is not an exact version", async () => {
+    setVersion("latest");
+    await expectNoDownload(/metadata\.version is "latest", which is not an exact version/);
+  });
+
+  test("fails when SKILL.md has no metadata.version", async () => {
+    fx.edit(skillMd, (s) => s.replace(/^metadata:\n.*\n/m, ""));
+    await expectNoDownload(/metadata\.version is null, which is not an exact version/);
   });
 
   test("walks the package without git, so a .git folder there is a difference", async () => {
