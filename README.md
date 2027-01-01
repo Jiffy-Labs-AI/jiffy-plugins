@@ -7,7 +7,7 @@ The checks run through the `jiffy` CLI on your own computer. It signs in to your
 ## Requirements
 
 - Node.js 20 or newer
-- The `jiffy` CLI (`@jiffylabs/jiffy-cli`). The skill offers to install it the first time it needs it.
+- The `jiffy` CLI (`@jiffylabs/jiffy-cli`). You install it yourself (see "First run" below).
 - A Jiffy account
 
 ## Install
@@ -47,14 +47,28 @@ The `skills` CLI itself needs Node.js 22.20 or newer.
 
 ## First run
 
-When the skill needs Jiffy and the `jiffy` CLI is missing, the skill asks you before it installs the CLI. It runs the npm command below, or the pnpm command if pnpm is installed. Both pin the exact CLI version the skill was built for:
+You set up the `jiffy` CLI yourself, in a terminal. The skill does not install it, and does not run `jiffy setup`.
+
+First, install the CLI with npm or pnpm. Run one of these two commands. Both pin the exact CLI version the skill was built for:
 
 ```sh
 npm install -g --ignore-scripts @jiffylabs/jiffy-cli@1.2.1
 pnpm add -g @jiffylabs/jiffy-cli@1.2.1
 ```
 
-Then it asks you to sign in with `jiffy setup` or `jiffy login`. Both open a sign-in page in your browser. `jiffy setup` also adds Jiffy's install hooks to Claude Code, Codex and Cursor, and runs a first audit of what is already installed (see "Audits" below). Gemini CLI and Antigravity get no hooks, so in those tools only the skill checks installs.
+Then sign in. This opens a sign-in page in your browser:
+
+```sh
+jiffy login
+```
+
+The skill can now use the CLI. If you also want Jiffy's install hooks, you can choose to run one more command:
+
+```sh
+jiffy setup
+```
+
+`jiffy setup` adds the hooks to Claude Code, Codex and Cursor, and runs a first audit of what is already installed. `jiffy setup --no-audit` skips that first audit. But in Claude Code and Codex, the hooks can still run one in the background the next time a session starts, as "Install hooks" below describes. Before you choose, read what the hooks and audits do and send, under "Audits", "Audit reports" and "Install hooks" below. Gemini CLI and Antigravity get no hooks, so in those tools only the skill checks installs.
 
 ## What is sent to Jiffy
 
@@ -68,7 +82,7 @@ The skill sends nothing by itself. Everything below is sent to Jiffy at https://
 - **Audits.** `jiffy audit` checks every installed skill, plugin and MCP server in the same way, so it uploads the text files of each one that your organization has not scanned yet. This includes the first audit that `jiffy setup` runs and the daily background audit described under "Install hooks". With `--offline`, an audit uploads nothing.
 - **Never uploaded.** Binary files and files that may hold secrets, such as `.env` files, private keys, `.npmrc` and credential stores, are never uploaded. Symlinks are never followed, so nothing outside the scanned files is read.
 - **Audit reports.** `jiffy audit --report` sends each installed skill's `SKILL.md`, and each MCP server's launch command and arguments, to your organization's Jiffy Inventory. It leaves out environment values and headers, cuts every URL down to its scheme, host and port, and drops the values of flags that look like keys, tokens, secrets or passwords. Config files such as `~/.claude.json` are never uploaded. Under `~/.gemini`, only the folders that hold installed extensions, plugins and skills are read. The report also includes each file's path relative to your home folder, and your computer's hostname and operating system.
-- **Install hooks.** `jiffy setup` adds Jiffy's hooks to Claude Code, Codex and Cursor, and runs a first `jiffy audit --report` (`--no-audit` skips it). After that, the hook checks the skill and MCP server install commands it recognizes, in the same way as a scan. When an agent session starts and you are signed in, the hook also runs `jiffy audit --report` in the background if the last audit was more than a day ago.
+- **Install hooks.** If you run `jiffy setup`, it adds Jiffy's hooks to Claude Code, Codex and Cursor, and runs a first `jiffy audit --report` (`--no-audit` skips it). After that, the hook checks the skill and MCP server install commands it recognizes, in the same way as a scan. When a Claude Code or Codex session starts and you are signed in, the hook also runs `jiffy audit --report` in the background if the last audit was more than a day ago or none has run yet. The Cursor hook does not start audits.
 - **Jiffy MCP server.** If you connect the Jiffy MCP server, the skill can also use its tools. `list_installed_artifacts` uploads no files. It sends a content hash of each installed skill and plugin folder, and the URL of each remote MCP server with its user name, password, query string and fragment removed, to look up existing results. `scan_artifact` uploads a folder's text files, so the skill calls it only after you say yes. `get_scan_result` and `list_recent_scans` only read results.
 - **On Jiffy's side.** Jiffy's scanner analyzes uploaded files with Google's Gemini models on Vertex AI, and runs the artifact in a test environment that has internet access. It sends web search queries, which can include package or author names, to Tavily. Before scanning an audit report file of 8 KB or less, Jiffy masks secrets in it and sends it to OpenAI to find personal information.
 - **Local AI.** With `--local-ai apple`, Apple's on-device model reviews the files on your computer. With `--local-ai claude`, the CLI runs your own Claude Code, which sends up to 120,000 characters of the artifact to Anthropic under your own Claude account, not through Jiffy. Both are off unless you choose them.

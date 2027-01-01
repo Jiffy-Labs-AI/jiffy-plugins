@@ -27,15 +27,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { MANIFESTS, MARKETPLACE, runChecks } from "./check-repo.mjs";
-import { fakeNpm, initRepo, makeFixture, REPO_ROOT } from "./fixture.mjs";
-import { NotOnNpmError, pinnedVersion, runGate, SKILL_DIR } from "./merge-gate.mjs";
+import { fakeNpm, initRepo, makeFixture, REPO_ROOT, withPins } from "./fixture.mjs";
+import { pinsIn } from "./lib.mjs";
+import { cliVersion, NotOnNpmError, runGate, SKILL_DIR } from "./merge-gate.mjs";
 import { parseCommandLine, RESTORE, syncSkill } from "./sync-skill.mjs";
 
 const SKILL_MD = `${SKILL_DIR}/SKILL.md`;
 const VERSIONED = [...MANIFESTS, MARKETPLACE, "README.md"];
 
 // The version this repository is at, and the next patch version.
-const OLD = pinnedVersion(REPO_ROOT);
+const OLD = cliVersion(REPO_ROOT);
 const NEXT = OLD.replace(/^(\d+)\.(\d+)\.(\d+).*$/, (_, major, minor, patch) => `${major}.${minor}.${Number(patch) + 1}`);
 
 // Sets a new version in a SKILL.md text: metadata.version and every pin.
@@ -141,6 +142,30 @@ describe("the sync script", () => {
     assert.equal(gate.ok, true, gate.message);
     assert.deepEqual(fetch.calls, [NEXT, NEXT]);
   });
+
+  // From 1.3.0 on the skill has no install pins, because the user installs the
+  // CLI. The 1.2.1 skill has two.
+  for (const [what, before, after] of [
+    ["no pins over a skill with two", [OLD, OLD], []],
+    ["no pins over a skill with none", [], []],
+    ["two pins over a skill with two", [OLD, OLD], [NEXT, NEXT]],
+  ]) {
+    test(`syncs a skill with ${what}`, async () => {
+      fx.edit(SKILL_MD, (s) => withPins(s, before));
+      const skillMd = withPins(bump(fx.read(SKILL_MD), OLD, NEXT), after);
+      const fetch = fakeNpm(fx.root, (skill) => writeFileSync(join(skill, "SKILL.md"), skillMd));
+      const result = await syncSkill({ repoDir: fx.root, version: NEXT, fetch });
+      assert.equal(result.ok, true, result.message);
+      assert.equal(result.skillVersion, NEXT);
+      assert.equal(fx.read(SKILL_MD), skillMd);
+      // The README's own two pins still move to the new version.
+      assert.deepEqual(pinsIn(fx.read("README.md")), [NEXT, NEXT]);
+      for (const [check, errors] of Object.entries(runChecks(fx.root))) assert.deepEqual(errors, [], `the "${check}" check failed`);
+      const gate = await runGate({ repoDir: fx.root, fetch });
+      assert.equal(gate.ok, true, gate.message);
+      assert.deepEqual(fetch.calls, [NEXT, NEXT]);
+    });
+  }
 
   // Moves the fixture to NEXT with a real sync. Returns a release whose skill
   // is the fixture's skill at OLD, copied before the sync, and a snapshot of
@@ -402,7 +427,7 @@ describe("the sync script", () => {
   test("fails when a pin disagrees with metadata.version", async () => {
     const fetch = fakeNpm(fx.root, (skill) => {
       const path = join(skill, "SKILL.md");
-      writeFileSync(path, readFileSync(path, "utf8").replace(`@jiffylabs/jiffy-cli@${OLD}`, "@jiffylabs/jiffy-cli@9.9.9"));
+      writeFileSync(path, withPins(readFileSync(path, "utf8"), [OLD, "9.9.9"]));
     });
     await expectFailure({ version: OLD, fetch }, new RegExp(`SKILL\\.md pins 9\\.9\\.9, but SKILL\\.md metadata\\.version is ${OLD.replaceAll(".", "\\.")}`));
   });
@@ -414,12 +439,12 @@ describe("the sync script", () => {
     await expectFailure({ version: OLD, fetch }, /references\/extra\.md pins 9\.9\.9/);
   });
 
-  test("fails when SKILL.md does not have exactly two pins", async () => {
+  test("fails when a pin in SKILL.md is a tag", async () => {
     const fetch = fakeNpm(fx.root, (skill) => {
       const path = join(skill, "SKILL.md");
-      writeFileSync(path, readFileSync(path, "utf8").replace(`pnpm add -g @jiffylabs/jiffy-cli@${OLD}`, "pnpm add -g jiffy"));
+      writeFileSync(path, withPins(readFileSync(path, "utf8"), [OLD, OLD, "latest"]));
     });
-    await expectFailure({ version: OLD, fetch }, /exactly 2 @jiffylabs\/jiffy-cli@<version> pins, but it has 1/);
+    await expectFailure({ version: OLD, fetch }, /SKILL\.md: "@jiffylabs\/jiffy-cli@latest" is not an exact version pin/);
   });
 
   test("fails when metadata.version is not an exact version", async () => {

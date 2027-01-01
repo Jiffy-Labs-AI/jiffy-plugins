@@ -1,4 +1,4 @@
-// Shared helpers for check-repo.mjs, merge-gate.mjs and sync-skill.mjs.
+// Shared helpers for the other scripts in this folder.
 // Plain Node with no dependencies. These files ship to users with the plugin,
 // so keep them small and easy to read.
 
@@ -9,8 +9,10 @@ import { join, relative, sep } from "node:path";
 // What comes after "@jiffylabs/jiffy-cli@". It is either a quoted value, as
 // in @"^1" (the shell removes the quotes, so npm still sees a range), or
 // everything up to a space, a quote, a backtick or a closing bracket.
-// Trailing sentence punctuation is dropped from an unquoted value.
-const PIN_TOKEN_RE = /@jiffylabs\/jiffy-cli@(?:(["'])([^"'\s]+)\1|([^\s`'")\]]*))/g;
+// Trailing sentence punctuation is dropped from an unquoted value. A quoted
+// range may have spaces, as in @">=1 <3", so a quoted value that starts like a
+// version or a range is read up to its closing quote.
+const PIN_TOKEN_RE = /@jiffylabs\/jiffy-cli@(?:(["'])([^"'\s]+|[\dvx*^~<>=][^"'\n]*)\1|([^\s`'")\]]*))/g;
 
 // An exact version: x.y.z with an optional pre-release part.
 export const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -60,9 +62,9 @@ export function compareVersions(a, b) {
 // as `npm install -g @jiffylabs/jiffy-cli` or `npx @jiffylabs/jiffy-cli`.
 // Only flags such as -g or --ignore-scripts may come between the command and
 // the package name, so a sentence that happens to mention npx and the package
-// is not mistaken for a command.
+// is not mistaken for a command. The name may be in quotes.
 const UNPINNED_RE =
-  /\b(?:npx|bunx|(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|exec|x|dlx|global\s+add))(?:\s+-\S+)*\s+@jiffylabs\/jiffy-cli(?![@\w/-])/g;
+  /\b(?:npx|bunx|(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|exec|x|dlx|global\s+add))(?:\s+-\S+)*\s+["']?@jiffylabs\/jiffy-cli(?![@\w/-])/g;
 
 // Each pin in the text as { value, shown }: the version as npm sees it, and
 // the pin as it is written, for error messages.
@@ -295,6 +297,14 @@ export function frontmatter(text) {
     }
   }
   return data;
+}
+
+// The metadata.version in a SKILL.md text. It throws when the frontmatter
+// cannot be read, and returns undefined or null when there is no version.
+export function skillVersion(text) {
+  const fm = frontmatter(text);
+  const meta = fm.metadata !== null && typeof fm.metadata === "object" ? fm.metadata : {};
+  return meta.version;
 }
 
 // Lists the headings in a Markdown text: { line, first, level, text }, where

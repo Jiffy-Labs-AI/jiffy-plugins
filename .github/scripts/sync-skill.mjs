@@ -28,7 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { MANIFESTS, MARKETPLACE } from "./check-repo.mjs";
-import { badPinsIn, compareVersions, EXACT_VERSION_RE, frontmatter, listFiles, pinsIn, readJson } from "./lib.mjs";
+import { badPinsIn, compareVersions, EXACT_VERSION_RE, listFiles, pinsIn, readJson, skillVersion } from "./lib.mjs";
 import { compareDirs, fetchPackage, NotOnNpmError, PACKAGE, SKILL_DIR } from "./merge-gate.mjs";
 
 // The paths this script writes, relative to the repository root.
@@ -82,13 +82,6 @@ function symlinksOnWritePaths(repoDir) {
     }
   }
   return found;
-}
-
-// The skill's metadata.version. It throws when the frontmatter cannot be read.
-function skillVersion(text) {
-  const fm = frontmatter(text);
-  const meta = fm.metadata !== null && typeof fm.metadata === "object" ? fm.metadata : {};
-  return meta.version;
 }
 
 // The manifest the guard falls back on when SKILL.md gives no version.
@@ -160,10 +153,9 @@ function checkPackageSkill(pkgSkill) {
     problems.push(`SKILL.md metadata.version is ${JSON.stringify(version)}, which is not an exact version`);
     return { files, problems };
   }
-  const pins = pinsIn(text);
-  if (pins.length !== 2) problems.push(`SKILL.md must have exactly 2 ${PACKAGE}@<version> pins, but it has ${pins.length}`);
-  // Every pin in the skill, not only the two in SKILL.md, must be the
-  // skill's own version, or check-repo.mjs fails after the sync.
+  // The skill does not need any pin, because from 1.3.0 on the user installs
+  // the CLI. But every pin in any of its files must be the skill's own
+  // version, or check-repo.mjs fails after the sync.
   for (const [path, t] of texts) {
     for (const pin of pinsIn(t)) {
       if (pin !== version) problems.push(`${path} pins ${pin}, but SKILL.md metadata.version is ${version}`);

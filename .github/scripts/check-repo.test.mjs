@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, afterEach, describe, test } from "node:test";
 import { CHECKS, checkForbidden, runChecks } from "./check-repo.mjs";
-import { makeFixture, REPO_ROOT } from "./fixture.mjs";
+import { makeFixture, REPO_ROOT, withPins } from "./fixture.mjs";
 
 const SKILL_MD = "skills/jiffy-scanner/SKILL.md";
 const MARKETPLACE = ".claude-plugin/marketplace.json";
@@ -165,13 +165,25 @@ describe("with a copy of the repository", () => {
     fx.edit(SKILL_MD, (s) => s.replace(/version: "[^"]+"/, 'version: "9.9.9"'));
     expectOnly(fx.root, "versions", /metadata\.version: "9\.9\.9"/);
   });
+  for (const count of [0, 1, 2, 3]) {
+    test(`a SKILL.md with ${count} pins at its own version passes`, () => {
+      const { version } = JSON.parse(fx.read("gemini-extension.json"));
+      fx.edit(SKILL_MD, (s) => withPins(s, Array(count).fill(version)));
+      expectAllPass(fx.root);
+    });
+  }
   test("one SKILL.md pin that differs fails", () => {
-    fx.edit(SKILL_MD, (s) => s.replace(/@jiffylabs\/jiffy-cli@[\d.]+/, "@jiffylabs/jiffy-cli@9.9.9"));
-    expectOnly(fx.root, "versions", /SKILL\.md pin 1: "9\.9\.9"/);
+    const { version } = JSON.parse(fx.read("gemini-extension.json"));
+    fx.edit(SKILL_MD, (s) => withPins(s, [version, "9.9.9"]));
+    expectOnly(fx.root, "versions", /SKILL\.md pin 2: "9\.9\.9"/);
   });
-  test("a missing SKILL.md pin fails", () => {
-    fx.edit(SKILL_MD, (s) => s.replace(/@jiffylabs\/jiffy-cli@[\d.]+/, "@jiffylabs/jiffy-cli"));
-    expectOnly(fx.root, "versions", /expected exactly 2 .* pins, found 1/);
+  test("an @latest pin in SKILL.md fails", () => {
+    fx.edit(SKILL_MD, (s) => withPins(s, ["latest"]));
+    expectOnly(fx.root, "versions", /SKILL\.md: "@jiffylabs\/jiffy-cli@latest" is not an exact version pin/);
+  });
+  test('a missing README "First run" pin fails', () => {
+    fx.edit("README.md", (s) => s.replace(/^pnpm add -g @jiffylabs\/jiffy-cli@.*\n/m, ""));
+    expectOnly(fx.root, "versions", /README\.md: expected exactly 2 .* pins under "First run", found 1/);
   });
   test('a README "First run" pin that differs fails', () => {
     fx.edit("README.md", (s) => s.replace(/@jiffylabs\/jiffy-cli@[\d.]+/, "@jiffylabs/jiffy-cli@9.9.9"));

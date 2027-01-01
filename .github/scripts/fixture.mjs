@@ -49,6 +49,15 @@ export function makeFixture(prefix = "jiffy-plugins-test-") {
   };
 }
 
+// Returns a SKILL.md text that pins exactly the given CLI versions, in order,
+// one install command for each. The pins that the text already has are taken
+// out first. So a test gets the pins it needs whatever skill this repository
+// holds: the 1.2.1 skill has two pins, and from 1.3.0 on it has none.
+export function withPins(text, versions) {
+  const commands = versions.map((v, i) => `${i % 2 ? "pnpm add -g" : "npm install -g --ignore-scripts"} ${PACKAGE}@${v}\n`);
+  return `${text.replace(/@jiffylabs\/jiffy-cli@\d[0-9A-Za-z.-]*/g, "the CLI")}\n${commands.join("")}`;
+}
+
 // Runs git in root and returns what it prints. The settings keep a
 // developer's own git setup out of the tests: a commit or tag is never
 // signed, and no hook runs.

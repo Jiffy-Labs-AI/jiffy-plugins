@@ -68,13 +68,20 @@ test("badPinsIn flags tags and ranges but allows a <version> placeholder", () =>
   assert.deepEqual(badPinsIn("npm i -g @jiffylabs/jiffy-cli@'>=1'"), ["@jiffylabs/jiffy-cli@'>=1'"]);
   assert.deepEqual(badPinsIn(`npm i -g @jiffylabs/jiffy-cli@"1.2.1"`), []);
   assert.deepEqual(pinsIn(`npm i -g @jiffylabs/jiffy-cli@"1.2.1"`), ["1.2.1"]);
+  assert.deepEqual(badPinsIn(`npm i -g @jiffylabs/jiffy-cli@">=1.0.0 <3"`), [`@jiffylabs/jiffy-cli@">=1.0.0 <3"`]);
+  assert.deepEqual(badPinsIn("npm i -g @jiffylabs/jiffy-cli@'1.2.1 || 2.0.0'"), ["@jiffylabs/jiffy-cli@'1.2.1 || 2.0.0'"]);
+  assert.deepEqual(pinsIn("npm i -g @jiffylabs/jiffy-cli@'1.2.1 || 2.0.0'"), []);
   assert.deepEqual(badPinsIn(`the prefix "@jiffylabs/jiffy-cli@" comes first`), []);
+  assert.deepEqual(badPinsIn(`the prefix "@jiffylabs/jiffy-cli@" comes before the "version"`), []);
 });
 
 test("badPinsIn flags install commands with no version, but not prose", () => {
   assert.deepEqual(badPinsIn("npm install -g @jiffylabs/jiffy-cli"), ["npm install -g @jiffylabs/jiffy-cli"]);
   assert.deepEqual(badPinsIn("run `npx @jiffylabs/jiffy-cli scan`"), ["npx @jiffylabs/jiffy-cli"]);
   assert.deepEqual(badPinsIn("pnpm add -g @jiffylabs/jiffy-cli"), ["pnpm add -g @jiffylabs/jiffy-cli"]);
+  assert.deepEqual(badPinsIn(`npm install -g "@jiffylabs/jiffy-cli"`), [`npm install -g "@jiffylabs/jiffy-cli`]);
+  assert.deepEqual(badPinsIn("npx '@jiffylabs/jiffy-cli' scan"), ["npx '@jiffylabs/jiffy-cli"]);
+  assert.deepEqual(badPinsIn(`npm install -g "@jiffylabs/jiffy-cli@1.2.1"`), []);
   assert.deepEqual(badPinsIn("npm install -g --ignore-scripts @jiffylabs/jiffy-cli@1.2.1"), []);
   assert.deepEqual(badPinsIn("The `jiffy` CLI (`@jiffylabs/jiffy-cli`) is on npm."), []);
   assert.deepEqual(badPinsIn("the npm package @jiffylabs/jiffy-cli ships the skill"), []);
