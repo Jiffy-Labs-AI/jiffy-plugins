@@ -91,7 +91,7 @@ Two workflows run on every pull request. The scripts they run are in `.github/sc
 
 No script checks the workflows themselves, so review changes to `.github/workflows/` by hand. Every action is pinned to a full commit hash, every workflow sets `permissions: contents: read` at the top, and no workflow uses `pull_request_target`.
 
-`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version in SKILL.md's `metadata.version` from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check becomes required once CLI 1.2.1 is on npm. Until then it fails on every pull request without blocking the merge.
+`merge-gate.yml` runs `merge-gate.mjs`. It downloads the CLI version in SKILL.md's `metadata.version` from npm and checks that its `skills/jiffy-scanner/` matches this repository's folder file for file. It compares files with the npm package, not with jiffy-cli's repository, because jiffy-cli is private and the npm package is what users get. The check is required, so a pull request cannot merge while it fails.
 
 Run the same checks on your own computer, from the repository root:
 
